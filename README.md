@@ -2,7 +2,7 @@
 
 Three.js로 만든 3D 인물 모델입니다. 시점, 동작, 복장, 친구를 버튼으로 바꿀 수 있어요.
 
-**보기:** https://office-3d-dance.vercel.app
+**보기:** https://ellydot.github.io/office-3d-dance/
 
 ## 내 컴퓨터에서 실행하기
 
