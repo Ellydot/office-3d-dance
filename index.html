@@ -321,7 +321,7 @@ const poreMap = canvasTex(1024, 1024, (c, w) => {
   for (let i = 0; i < 26000; i++) { c.globalAlpha = .1 + rnd() * .2; c.fillStyle = rnd() < .65 ? '#333' : '#ddd'; c.beginPath(); c.arc(rnd() * w, rnd() * w, .6 + rnd() * 1.5, 0, 7); c.fill(); }
 }, false);
 const skinMat = new THREE.MeshPhysicalMaterial({ map: skinMap, bumpMap: poreMap, bumpScale:.48, roughness:.76, vertexColors:true, sheen:.07, sheenRoughness: .5, sheenColor: new THREE.Color('#ff9a7a') });
-const bodySkinMat = new THREE.MeshPhysicalMaterial({ color: '#ca9c87', roughness: .76, sheen: .07, sheenRoughness: .5, sheenColor: new THREE.Color('#ff9a7a') });
+const bodySkinMat = new THREE.MeshPhysicalMaterial({ color: '#c4937e', roughness: .76, sheen: .07, sheenRoughness: .5, sheenColor: new THREE.Color('#ff9a7a') });
                               
 const headGeo = setUV(mesh(headSDF, [-1.12, -2.45, -1.55], [1.12, 1.2, 1.24], .0125), (x, y, z) => {
   const u = z < 0 ? (x < 0 ? -1 : 1) * max(abs(x), min(.85, -z * 6)) : x; return [TX(u), TY(max(y, -1.29))];
@@ -331,7 +331,8 @@ const headGeo = setUV(mesh(headSDF, [-1.12, -2.45, -1.55], [1.12, 1.2, 1.24], .0
     const x = p.getX(i), y = p.getY(i), z = p.getZ(i), onSkull = abs(skullReference(x,y,z)) < .05;
     const k = onSkull ? ss(-.05,.06,y-hairlineRef(x,z)) : 0;
     const earTint=ss(.70,.83,abs(x))*exp(-(((y+.075)/.245)**2)-(((z+.08)/.20)**2));
-    col.push(mix(1,.03,k),mix(1-.17*earTint,.032,k),mix(1-.19*earTint,.04,k));
+    const neck=1+.3*ss(1.05,1.4,-y);
+    col.push(mix(1,.03,k)*neck,mix(1-.17*earTint,.032,k)*neck,mix(1-.19*earTint,.04,k)*neck);
   }
   headGeo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); }
 // 고개를 숙이면 목 아래쪽은 옷깃 안에 남고 위쪽만 휘어지게 한다 (uBend = 숙인 각도)
