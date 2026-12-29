@@ -321,7 +321,8 @@ const poreMap = canvasTex(1024, 1024, (c, w) => {
   for (let i = 0; i < 26000; i++) { c.globalAlpha = .1 + rnd() * .2; c.fillStyle = rnd() < .65 ? '#333' : '#ddd'; c.beginPath(); c.arc(rnd() * w, rnd() * w, .6 + rnd() * 1.5, 0, 7); c.fill(); }
 }, false);
 const skinMat = new THREE.MeshPhysicalMaterial({ map: skinMap, bumpMap: poreMap, bumpScale:.48, roughness:.76, vertexColors:true, sheen:.07, sheenRoughness: .5, sheenColor: new THREE.Color('#ff9a7a') });
-
+const bodySkinMat = new THREE.MeshPhysicalMaterial({ color: '#ca9c87', roughness: .76, sheen: .07, sheenRoughness: .5, sheenColor: new THREE.Color('#ff9a7a') });
+                              
 const headGeo = setUV(mesh(headSDF, [-1.12, -2.45, -1.55], [1.12, 1.2, 1.24], .0125), (x, y, z) => {
   const u = z < 0 ? (x < 0 ? -1 : 1) * max(abs(x), min(.85, -z * 6)) : x; return [TX(u), TY(max(y, -1.29))];
 });
@@ -580,7 +581,7 @@ const handSDF = (x, y, z) => {
   let t = cap(x, y, z, -.24, -.02, .25, -.5, -.06, .68, .13, .1); t = smin(t, cap(x, y, z, -.5, -.06, .68, -.47, -.15, 1.0, .095, .07), .05);
   return smin(d, t, .1);
 };
-const handGeo = mesh(handSDF, [-.75, -.4, -.7], [.6, .4, 1.85], .022), handMat = new THREE.MeshPhysicalMaterial({ color: '#d9b09a', roughness: .6, sheen: .3, sheenColor: new THREE.Color('#ff9a7a') });
+const handGeo = mesh(handSDF, [-.75, -.4, -.7], [.6, .4, 1.85], .022), handMat = bodySkinMat;
 const hands = [];
 for (const s of [-1, 1]) {
   const g = new THREE.Group(); g.position.set(s * WR[0], WR[1], WR[2]); g.lookAt(g.position.clone().multiplyScalar(2).sub(new THREE.Vector3(s * EL[0], EL[1], EL[2]))); body.add(g);
@@ -723,7 +724,7 @@ function buildStand(o = {}) {
 
 /* ───────── 요정 복장 (처음 입을 때 만든다) ───────── */
 function buildFairy() {
-  const bare = new THREE.MeshPhysicalMaterial({ color: '#e6c2ae', roughness: .6, sheen: .3, sheenColor: new THREE.Color('#ff9a7a') }), pink = cloth('#e0559a', { bumpScale: .15, roughness: .55, side: THREE.DoubleSide }), light = cloth('#f08fc0', { bumpScale: .15, roughness: .55, side: THREE.DoubleSide });
+  const bare = bodySkinMat, pink = cloth('#e0559a', { bumpScale: .15, roughness: .55, side: THREE.DoubleSide }), light = cloth('#f08fc0', { bumpScale: .15, roughness: .55, side: THREE.DoubleSide });
   const skinBody = (x, y, z) => { const ax = abs(x); return smin(core(x, y, z) + .12, smin(cap(ax, y, z, ...S, ...E, .36, .31), cap(ax, y, z, ...E, ...W, .31, .2), .08), .25); };
   const legs = (x, y, z, r) => { const ax = abs(x); return min(cap(ax, y, z, ...HP, ...K, .54 + r, .36 + r), smin(cap(ax, y, z, ...K, .7, -13.2, -.3, .35 + r, .34 + r), cap(ax, y, z, .7, -13.2, -.3, ...A, .34 + r, .2 + r), .1)); };
   const lo = [-3.1, -8, -1.7], hi = [3.1, -1.6, 1.3];
@@ -819,7 +820,7 @@ function idolMats() {
   });
   glitter.wrapS=glitter.wrapT=THREE.RepeatWrapping; glitter.repeat.set(2,2);
   const sequin = color => new THREE.MeshPhysicalMaterial({color,map:glitter,bumpMap:glitter,bumpScale:.045,metalness:.42,roughness:.28,clearcoat:.8,clearcoatRoughness:.22,side:THREE.DoubleSide});
-  return idolPalette={pink:sequin('#ffbfdd'),silver:sequin('#f3f3ff'),satin:std('#efa6c8',.38,{metalness:.18,side:THREE.DoubleSide}),boot:new THREE.MeshPhysicalMaterial({color:'#f3bedb',metalness:.55,roughness:.24,clearcoat:.9}),pearl:std('#fff5f3',.24,{metalness:.2}),bare:std('#dfb7a2',.61),shorts:std('#ebc5d8',.85),dark:std('#201915',.45)};
+  return idolPalette={pink:sequin('#ffbfdd'),silver:sequin('#f3f3ff'),satin:std('#efa6c8',.38,{metalness:.18,side:THREE.DoubleSide}),boot:new THREE.MeshPhysicalMaterial({color:'#f3bedb',metalness:.55,roughness:.24,clearcoat:.9}),pearl:std('#fff5f3',.24,{metalness:.2}),bare:bodySkinMat,shorts:std('#ebc5d8',.85),dark:std('#201915',.45)};
 }
 function idolPearls(g, radius=.5, y=-1.13, z=-.1) {
   const {pearl}=idolMats(), geo=new THREE.SphereGeometry(.065,10,8);
@@ -921,7 +922,7 @@ function idolLeg(x,y,z,tall=false,sit=false) {
   return smin(cap(ax,y,z,...HP,...K,.55+r,.40+r),cap(ax,y,z,...K,...A,.40+r,.25+r*.5),.14);
 }
 function buildIdol(tall=false) {
-  const m=idolMats(),trunk=tall?(x,y,z)=>smin(core(x,y,z)-.16,ell(x,y,z,0,-6.1,.14,1.50,1.78,1.21),.45):core;
+  const m=tall?{...idolMats(),bare:std('#e6c2ae',.58)}:idolMats(),trunk=tall?(x,y,z)=>smin(core(x,y,z)-.16,ell(x,y,z,0,-6.1,.14,1.50,1.78,1.21),.45):core;
   const top=idolTop(trunk,S,E,W,tall), lo=[-3.5,-8,-2.2],hi=[3.5,-1.6,2.2];
   const meshes=[
     [mesh((x,y,z)=>smax(top.skin(x,y,z),-7.6-y,.04),lo,hi,.06),m.bare,'top'],
