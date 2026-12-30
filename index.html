@@ -387,7 +387,7 @@ const hairMat = new THREE.MeshPhysicalMaterial({ color: '#14120f', roughness: .3
 hairMat.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', 'float faceDirection = 1.0; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;'); };
 const WH = [.08, 1.08, -.38];
 // end: 머리끝 높이, puff: 볼륨, blunt: 가위로 자른 듯 가지런한 끝
-function growHair(H, {end=ends,puff=1,blunt=false,scalp=skull,ref=false}={}) {
+function growHair(H, {end=ends,puff=1,blunt=false,scalp=skull,ref=false,flatSides=false}={}) {
 const hair = [];
 for (let n = 0; n < 2600; n++) {
   // 두피에서 뿌리 고르기 (정수리 쪽에 더 많이)
@@ -417,6 +417,17 @@ for (let n = 0; n < 2600; n++) {
   }
 }
 const natural = ribbons(hair, ref?referenceHairMat:hairMat, H); natural.name='naturalHair';
+if (flatSides) { // 허연구원님 전용: 이마·정수리 모양은 그대로, 관자놀이 옆 외곽만 수직에 가깝게 정돈
+  const pos=natural.geometry.attributes.position;
+  for(let i=0;i<pos.count;i++){
+    const x=pos.getX(i), y=pos.getY(i), ax=abs(x);
+    const mask=ss(.61,.77,ax)*(1-ss(.87,1.13,y));
+    const limit=.795+.017*ss(.65,.86,y);
+    const straight=smin(ax,limit,.065);
+    pos.setX(i,Math.sign(x)*mix(ax,straight,mask));
+  }
+  pos.needsUpdate=true; natural.geometry.computeBoundingSphere();
+}
 }
 const referenceHairMat=hairMat.clone();
 referenceHairMat.color.set('#3b322e'); referenceHairMat.roughness=.66; referenceHairMat.sheen=.14; referenceHairMat.envMapIntensity=.48;
@@ -741,14 +752,16 @@ function bodiceDeco(geo) { // 은색 자수와 비즈: 옷 표면을 따라 붙�
   return g;
 }
 // 발레 머리: 앞머리 없이 싹 넘긴 올백 + 뒤통수 똥머리. 머리색은 각자 자기 색
-function bunWig(parent, scalp, mat, drop = 0, high = .95, line = hairline) { // drop: 2등신은 이마 선을 더 내린다
+function bunWig(parent, scalp, mat, drop = 0, high = .95, line = hairline, slick = false) { // drop: 2등신은 이마 선을 더 내린다
   const g = new THREE.Group(); parent.add(g);
   const at = (a, t, lift) => { const d = [sin(a) * sin(t), cos(t), cos(a) * sin(t)]; let lo = 0, hi = 2.5; for (let i = 0; i < 22; i++) { const r = (lo + hi) / 2; scalp(d[0] * r, .25 + d[1] * r, -.1 + d[2] * r) < 0 ? lo = r : hi = r; } return [d[0] * (lo + lift), .25 + d[1] * (lo + lift), -.1 + d[2] * (lo + lift)]; };
   const limit = new Map(), end = a => { if (!limit.has(a)) { let t = .2; while (t < 2.6) { const q = at(a, t, 0); if (q[1] < line(q[0], q[2]) - drop * max(cos(a), 0)) break; t += .02; } limit.set(a, t); } return limit.get(a); };
   const paint = (geo, f) => { const q = geo.attributes.position, c = []; for (let i = 0; i < q.count; i++) { const k = f(q.getX(i), q.getY(i), q.getZ(i)); c.push(k, k, k); } geo.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); };
-  const cap = sweep(160, 36, (u, v) => { const a = u * PI * 2; return at(a, .01 + v * end(a), .05 + .01 * sin(a * 70) * sin(v * PI)); }, mat, g);
-  paint(cap.geometry, (x, y, z) => .85 + .5 * noise(x * 28, y * 3, z * 3)); // 빗어 넘긴 결
-  const c = at(PI, high, .3), ball = add(new THREE.SphereGeometry(.4, 32, 24).scale(1, .95, .85), mat, g, c); paint(ball.geometry, (x, y, z) => .8 + .35 * noise(x * 4, y * 18, z * 4));
+  const cap = sweep(160, 36, (u, v) => { const a = u * PI * 2; return at(a, .01 + v * end(a), slick ? .025 + .004 * sin(a * 58) * sin(v * PI) : .05 + .01 * sin(a * 70) * sin(v * PI)); }, mat, g);
+  paint(cap.geometry, (x, y, z) => slick
+    ? .94 + .14*noise(x*20, y*4, z*2) + .055*cos(atan2(x,.8+z)*80)
+    : .85 + .5 * noise(x * 28, y * 3, z * 3)); // 올백은 빗어 당긴 가는 결만 은은하게
+  const c = at(PI, high, slick ? .23 : .3), ball = add(new THREE.SphereGeometry(.4, 32, 24).scale(1, .95, .85), mat, g, c); paint(ball.geometry, (x, y, z) => .8 + .35 * noise(x * 4, y * 18, z * 4));
   for (const [rx, ry, r] of [[.3, 0, .36], [-.5, .5, .33], [1.1, -.4, .3]]) { const o = add(new THREE.TorusGeometry(r, .09, 10, 48), mat, g, c); o.rotation.set(rx, ry, 0); paint(o.geometry, () => 1); }
   return g;
 }
@@ -1064,7 +1077,7 @@ function buildFriend() {
   geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); add(geo, skin, H);
   const eyes = [], lids = []; makeEyes(H,eyes,lids,FRIEND); makeBrows(H,sdf,1.35);
   // 짧은 머리: 눈썹 바로 위에서 일자로 자른 앞머리, 귀 앞까지 오는 구레나룻, 짧은 뒷목
-  growHair(H, { puff: 1.45, blunt: true, end: (x, z) => {
+  growHair(H, { puff: 1.45, blunt: true, flatSides: true, end: (x, z) => {
     const a = abs(atan2(x, z + .1)); let y = mix(.3, .2, ss(.35, .85, a)); y = mix(y, -.2, ss(.95, 1.12, a)); y = mix(y, .2, ss(1.24, 1.4, a));
     y = mix(y, -.3, ss(1.65, 1.95, a)); return mix(y, -.62, ss(1.95, 2.5, a)) - x * .05 * ss(.2, .6, z);
   } });
@@ -1294,13 +1307,23 @@ function dressMiku() {
   if (outfit === 'ballet' && !miku.bun && miku.skull) {
     let color = '#39c5bb'; const img = miku.hairParts.find(q => q.map?.image)?.map.image;
     if (img) try { const c = document.createElement('canvas'); c.width = c.height = 1; const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(img, 0, 0, 1, 1); const d = x.getImageData(0, 0, 1, 1).data; color = `rgb(${d[0]},${d[1]},${d[2]})`; } catch {}
-    // 미쿠 전용 올백 헤어라인: 이마·관자놀이까지 올리고 뒷머리만 길게 남긴다.
-    const slickLine = (x,z) => {
+    // 미쿠 전용 발레 올백: 이마는 둥근 M자 없는 완만한 아치, 관자놀이와 귓앞은 단정하게.
+    // 앞머리가 일자 커튼처럼 내려오지 않도록 높은 앞 헤어라인에서 뒤쪽으로만 완만히 이어진다.
+    const slickLine=(x,z)=>{
       const a=abs(atan2(x,z+.1));
-      return mix(.82,.67,ss(.3,1.07,a)) - 1.40*ss(1.10,2.35,a);
+      let y=mix(.88,.80,ss(.16,.68,a));
+      y=mix(y,.50,ss(.72,1.13,a));
+      y=mix(y,.10,ss(1.13,1.55,a));
+      return mix(y,-.67,ss(1.60,2.45,a));
     };
-    miku.bun = bunWig(miku.skull, skull, bunMat(color), 0, .38, slickLine);
-    miku.bun.scale.setScalar(1.6 / miku.k); miku.bun.position.set(0, .65 / miku.k, .1 / miku.k);
+    miku.bun=bunWig(miku.skull,skull,bunMat(color,{roughness:.52,sheen:.10}),0,.88,slickLine,true);
+    // 원본 얼굴과 가깝게 머리통에 밀착시키고 똥머리는 뒤통수에 작게 묶는다.
+    if(miku.balletHeadFit){
+      miku.bun.scale.set(...miku.balletHeadFit.s); miku.bun.position.set(...miku.balletHeadFit.p);
+    } else {
+      miku.bun.scale.set(1.54/miku.k,1.60/miku.k,1.56/miku.k);
+      miku.bun.position.set(0,.68/miku.k,.04/miku.k);
+    }
   }
   if (miku.bun) {
     miku.bun.visible = outfit === 'ballet';
@@ -1474,7 +1497,48 @@ async function loadMMD(files) {
     return !notHair.test(name) && (hairName.test(name) || hairName.test(tex) || hairWeighted(i));
   });
   const hairVisibility=new Map(hairParts.map(q=>[q,q.visible]));
-  return { root, mesh: m, B, hat, hairParts, hairVisibility, cloth: garments, white, extra: {}, k, skull: skullBone, file: base(model), arm: .42, leg: 3.8, blink: v => { if (morph !== undefined) m.morphTargetInfluences[morph] = v; } };
+  // 발레 올백의 두피는 원본 PMX의 얼굴·머리 폭을 기준으로 맞춘다.
+  // 실제 모델이 얼굴만 있는 등 치수를 신뢰하기 어려우면 종전 위치를 유지한다.
+  let balletHeadFit=null;
+  if(skullBone && hGeo.index && hSI && hSW){
+    try {
+      root.updateMatrixWorld(true);
+      const headIndex=m.skeleton.bones.indexOf(skullBone), P=hGeo.attributes.position;
+      const bounds=new THREE.Box3(), v=new THREE.Vector3(), visited=new Set();
+      const faceOrSkin=/顔|脸|臉|face|head|skin|肌|皮肤|皮膚|头部|頭部|body|体|身体/i;
+      const reject=/眉|睫|瞳|虹彩|眼球|目|brow|lash|eyes?|mouth|teeth|tongue|髪|髮|hair|bang|fringe/i;
+      const materials=[m.material].flat();
+      for(const g of hGeo.groups){
+        const q=materials[g.materialIndex], d=parsed.materials[g.materialIndex]??{};
+        const n=String(d.name??q?.name??''), tex=String(parsed.textures[d.textureIndex]??'');
+        if(hairParts.includes(q) || reject.test(n) || !faceOrSkin.test(n+' '+tex))continue;
+        const step=Math.max(1,Math.floor(g.count/18000));
+        for(let j=g.start;j<g.start+g.count;j+=step){
+          const i=hGeo.index.getX(j);
+          if(visited.has(i))continue;visited.add(i);
+          let w=0;for(let b=0;b<4;b++)if(hSI.getComponent(i,b)===headIndex)w+=hSW.getComponent(i,b);
+          if(w<.55)continue;
+          v.fromBufferAttribute(P,i);
+          skullBone.worldToLocal(m.localToWorld(v));
+          bounds.expandByPoint(v);
+        }
+      }
+      if(!bounds.isEmpty()){
+        const size=bounds.getSize(new THREE.Vector3()), center=bounds.getCenter(new THREE.Vector3());
+        // 머리 전체에 해당하는 합리적인 폭/높이/깊이일 때만 사용.
+        if(size.x*k>1.3 && size.x*k<3.1 && size.y*k>1.4 && size.y*k<3.5 && size.z*k>.9 && size.z*k<3.1){
+          const X=clamp(size.x/1.50,1.43/k,1.70/k), Y=clamp(size.y/1.99,1.48/k,1.75/k), Z=clamp(size.z/1.67,1.43/k,1.73/k);
+          const y=bounds.max.y-1.068*Y+.018/k;
+          const z=center.z-.035/k;
+          // 급격히 어긋난 원본 본 좌표는 적용하지 않는다.
+          if(abs(center.x*k)<.45 && abs(y*k-.65)<.80 && abs(z*k-.10)<.70){
+            balletHeadFit={p:[clamp(center.x,-.10/k,.10/k),clamp(y,.63/k,.81/k),clamp(z,-.14/k,.17/k)],s:[X,Y,Z]};
+          }
+        }
+      }
+    } catch(e){console.warn('발레 머리 치수 확인: 기본값 사용',e);}
+  }
+  return { root, mesh: m, B, hat, hairParts, hairVisibility, balletHeadFit, cloth: garments, white, extra: {}, k, skull: skullBone, file: base(model), arm: .42, leg: 3.8, blink: v => { if (morph !== undefined) m.morphTargetInfluences[morph] = v; } };
 }
 
 /* ───────── 동작 ───────── */
@@ -2580,7 +2644,6 @@ toggleMiku().then(draw); // 미쿠는 처음부터 함께 있다
 </script>
 </body>
 </html>
-
 
 
 
