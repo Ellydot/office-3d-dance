@@ -2450,7 +2450,7 @@ const MENU = {
   시점: [viewBtn('사진 각도', 'quarter'), viewBtn('정면', 'front'), viewBtn('옆모습', 'side'), ['뒷모습', () => { if (seated()) doMove('idle'); go('back'); }, () => view === 'back'], viewBtn('전체', 'full'), viewBtn('연회장 전체', 'hall'),
     ['자동 회전', () => { controls.autoRotate = !controls.autoRotate; fly = null; }, () => controls.autoRotate]],
   동작: [moveBtn('앉기', 'sit'), moveBtn('서기', 'idle'), moveBtn('꾸벅꾸벅 졸기', 'doze'), moveBtn('손 흔들기', 'wave'), moveBtn('드론 날리기', 'drone'), ['바람불기', async () => { if (move === 'fight') doMove('idle'); if (!friendOn) await toggleFriend(); doMove('wind'); }, () => move === 'wind'], moveBtn('삐지기', 'sulk'), moveBtn('19금 봤을 때', 'spicy'), moveBtn('점프', 'jump'), moveBtn('기지개', 'stretch'), moveBtn('💢 기갈', 'fight')],
-  춤: [moveBtn('춤추기', 'dance'), moveBtn('통통 댄스', 'pop'), moveBtn('제로투', 'zerotwo'), moveBtn('500풍선 쏘기', 'balloon'), moveBtn('브레이크댄스', 'break'), moveBtn('배드 챌린지', 'bad'), moveBtn('체포하겠어', 'police'), moveBtn('네온', 'neon'), moveBtn('레드레드', 'red'), moveBtn('404', 'era'), moveBtn('루드', 'rude'), moveBtn('캐치 캐치', 'catch'), moveBtn('붐팔라', 'boom'), moveBtn('잇츠 미', 'itsme'), moveBtn('연애의 조건', 'love')],
+  춤: [moveBtn('춤추기', 'dance'), moveBtn('통통 댄스', 'pop'), moveBtn('제로투', 'zerotwo'), moveBtn('큰손왔다', 'balloon'), moveBtn('브레이크댄스', 'break'), moveBtn('배드 챌린지', 'bad'), moveBtn('체포하겠어', 'police'), moveBtn('네온', 'neon'), moveBtn('레드레드', 'red'), moveBtn('404', 'era'), moveBtn('루드', 'rude'), moveBtn('캐치 캐치', 'catch'), moveBtn('붐팔라', 'boom'), moveBtn('잇츠 미', 'itsme'), moveBtn('연애의 조건', 'love')],
   복장: [dressBtn('평상복', 'plain'), dressBtn('우빈 평상복', 'daily'), dressBtn('크리스마스', 'xmas'), dressBtn('요정', 'fairy'), dressBtn('걸그룹', 'idol'), dressBtn('메짱', 'mae'), dressBtn('도련님', 'prince'), dressBtn('🐰 몽실토끼', 'bunny'), dressBtn('🩰 발레리나', 'ballet')],
   친구: [['미쿠랑 같이있기', toggleMiku, () => mikuOn || (venue === 'banquet' && banquetStandinOn)], ['허연구원님이랑 같이있기', toggleFriend, () => friendOn], ['메짱의 길이랑 같이있기', toggleMae, () => maeOn]],
   먹이주기: [feedBtn('🍜 마라탕', 'eat'), feedBtn('🍱 도련님 도시락', 'lunch'), feedBtn('🍫 누드 빼빼로', 'stick'), feedBtn('🍒 딥초코체리 프라페', 'frappe'), feedBtn('🍰 바스크 치즈케이크', 'cake'), feedBtn('🐟 가오리찜', 'ray'), feedBtn('🍡 육구방앗간 찹쌀떡', 'mochi'), feedBtn('🌰 마카다미아 초콜릿', 'maca')],
@@ -2478,7 +2478,7 @@ renderer.domElement.addEventListener('pointerup', e => {
   taps = [...taps.filter(q => e.timeStamp - q < 3000), e.timeStamp]; if (taps.length >= 5 && move !== 'sulk') { taps = []; const back = move; doMove('sulk'); sulkBack = back; }
 });
 /* 말풍선: 주인공이 가끔 한마디 한다. 대사를 더하려면 LINES 에 넣으면 된다 */
-const LINES = ['카페인조아', '디저트조아', '개.강.조.아', '아모르파티', '나자신일안한다'], say = $('say'); let sayAt = 2.5, sayOff = 0, bag = [];
+const LINES = ['카페인조아', '디저트조아', '개.강.조.아', '아모르파티', '나자신일안한다', '통신사 할인 있나요?', '너무 매운데요?', '저 미쿠 별로 안좋아해오ㅠ_ㅠ' ], say = $('say'); let sayAt = 2.5, sayOff = 0, bag = [];
 // 동작에 맞는 대사: { len 되풀이 간격, talk: [말, 시작, 끝, 친구가 하면 1] }
 const SCENE = {
   wind: { len: 7.8, talk: [['날라가요~', 2.2, 4.6], ['저도 힘들어요', 4.9, 7.3, 1]] },
