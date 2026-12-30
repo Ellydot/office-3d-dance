@@ -32,6 +32,13 @@ python3 -m http.server 8123
 | 동작 추가 | `function pose` (관절별 각도를 돌려줌) |
 | 복장 | `function wear`, `function buildFairy` |
 | 시점 | `const V` |
+| 친구 추가 | `const pals` (이름을 넣으면 자리가 자동으로 정해짐), `toggleMae`, `function arrange` |
+| 챌린지 춤 추가·수정 | `const DANCES` (초, 왼팔, 오른팔, 몸·다리), 팔 자세 이름은 `const ARMS`, 버튼은 `MENU`의 `춤` |
+| 배드 챌린지 | `const BAD`, `BADCUT` (반복할 구간) |
+| 먹이주기 | `MENU`의 `먹이주기`, 음식 모양 `buildMeal`·`buildLunch`·`buildSticks`·`buildFrappe`, 먹는 움직임 `DANCES`의 `food`, `mealTime` |
+| 사무실 꾸미기 | `회사 사무실` 주석 아래 (`team` 자리, `plant` 화분, `city` 창밖) |
+| 말풍선 대사 | `const LINES` |
+| 드론 | `dronePath` (비행 길), `buildDrone` |
 
 ## 지켜 주세요
 
