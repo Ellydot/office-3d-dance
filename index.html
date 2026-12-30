@@ -22,6 +22,8 @@
   #say{position:fixed;left:0;top:0;padding:11px 17px;border-radius:18px;background:#fff;color:#2b2825;font-size:17px;font-weight:700;white-space:nowrap;box-shadow:0 4px 18px #0003;pointer-events:none;opacity:0;transition:opacity .2s}#say.on{opacity:1}
   #say::after{content:"";position:absolute;left:calc(50% + var(--tail,0px) - 9px);top:calc(100% - 1px);border:9px solid transparent;border-top:12px solid #fff;border-bottom:0}
   #credit{position:fixed;left:12px;top:12px;font-size:12px;line-height:1.5;color:#3a3733}
+  .yell{position:fixed;left:0;top:0;padding:9px 14px;border-radius:16px;background:#fff;color:#c8281c;font-size:16px;font-weight:800;white-space:nowrap;box-shadow:0 4px 18px #0003;pointer-events:none}
+  .yell::after{content:"";position:absolute;left:calc(50% - 8px);top:calc(100% - 1px);border:8px solid transparent;border-top:10px solid #fff;border-bottom:0}
   #load{position:fixed;inset:0;display:grid;place-items:center;color:#3a3733;font-size:15px;padding:24px;text-align:center}
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
@@ -1398,6 +1400,7 @@ function pose(kind, t) {
     p.x = .95 * k * on; p.hips = [0, .12 * cos(q) * on, .24 * k * on]; p.chest = [-.05, 0, .17 * k * on]; p.neck = [.04, 0, -.1 * k]; p.bend = .1 + .07 * abs(cos(q)); p.ry = .3 * sin(q / 8);
     arm('L', 1.55, .3, .35, 2.25); arm('R', 1.55, .3, .35, 2.25);
   }
+  if (kind === 'fight') { const s = sin(t * 9), q = sin(t * 4.3); p.bend = .2 + .07 * abs(s); p.step = .35 * sin(t * 6.5); p.chest = [.3 + .08 * s, .08 * q, .09 * q]; p.neck = [.12 + .1 * sin(t * 13), .12 * sin(t * 7), .22 * sin(t * 8.2)]; arm('L', 1.2, -.8, .8); arm('R', 1.2, -.8, .8); }
   const lean = p.x / 8, hip = p.hips?.[2] ?? 0;
   for (const [n, s] of [['L', 1], ['R', -1]]) { const lift = max((p.step ?? 0) * s, 0) * .75; p['leg' + n] = [-p.bend - lift, 0, -lean - hip]; p['knee' + n] = [2 * p.bend + lift * 1.7, 0, 0]; p['foot' + n] = [-p.bend - lift * .4, 0, lean]; }
   if (kind === 'break') { // 윈드밀 → 쪼그려 앉기 → 한 손 프리즈 (8.5초)
@@ -1588,6 +1591,136 @@ function mealTime(t, kind) {
     s.sweat.instanceMatrix.needsUpdate = true;
   });
 }
+/* ───────── 기갈: 둘씩 머리채를 잡고 절대 안 놓는다 ───────── */
+const YELLS = ['놔!', '니가 놔!', '니가 먼저 놔!', '니가 먼저 놓으라고!!'];
+let twin = null, brawlKit = null, before = null, starting = false;
+function buildTwin() { // 미쿠를 못 불러오면 대신 나오는 보라 머리 짝
+  const a = buildMaeFriend(), m = maeMats().hair.clone(); m.color.set('#a98cff'); a.root.traverse(o => { if (o.material === maeMats().hair) o.material = m; }); return a;
+}
+const rival = () => miku ?? twin;
+function makeBrawlKit() {
+  const bubbles = [0, 1].map(() => { const d = document.createElement('div'); d.className = 'yell'; d.hidden = true; d.setAttribute('aria-hidden', 'true'); document.body.append(d); return d; });
+  const mark = new THREE.SpriteMaterial({ map: canvasTex(128, 128, c => { c.strokeStyle = '#e8261c'; c.lineWidth = 13; c.lineCap = 'round'; c.translate(64, 64); for (let i = 0; i < 4; i++) { c.beginPath(); c.moveTo(12, 46); c.quadraticCurveTo(14, 14, 46, 12); c.stroke(); c.rotate(PI / 2); } }), transparent: true, depthWrite: false });
+  const marks = [0, 1, 2, 3].map(() => { const m = new THREE.Sprite(mark); scene.add(m); return m; });
+  const strand = new THREE.TubeGeometry(new THREE.CatmullRomCurve3([[0, -.5, 0], [.16, -.15, .05], [-.1, .2, 0], [.08, .55, -.04]].map(v => new THREE.Vector3(...v))), 12, .022, 4);
+  const tufts = [0, 1, 2, 3].map(() => { const m = new THREE.InstancedMesh(strand, std('#fff', .6), 16); m.frustumCulled = false; scene.add(m); return m; }); // 뽑혀 날리는 머리카락
+  return { bubbles, marks, tufts };
+}
+// 머리 중심과 반지름(월드 좌표)
+function skullOf(a) {
+  let o, c, r;
+  if (a === man) { o = head; c = [0, 1.65, 0]; r = .92; }
+  else if (a === friend) { o = a.head; c = [0, 1.65, 0]; r = .92 * TALL; }
+  else if (a === miku) { o = [a.B.neck].flat()[0]; c = [0, 1.95 / a.k, .1 / a.k]; r = 1.1; }
+  else { o = a.head; c = [0, .2, 0]; r = .95 * 2.6 * a.root.scale.x; }
+  return { c: o.localToWorld(new THREE.Vector3(...c)), r };
+}
+const boneList = (a, n) => [a.B[n]].flat().filter(Boolean);
+const worldOf = o => o.getWorldPosition(new THREE.Vector3());
+function turnBone(list, from, to) { // 월드에서 from 방향이 to 방향이 되도록 뼈를 돌린다
+  const b = list[0], d = new THREE.Quaternion().setFromUnitVectors(from.clone().normalize(), to.clone().normalize()), w = b.getWorldQuaternion(new THREE.Quaternion()), p = b.parent.getWorldQuaternion(new THREE.Quaternion());
+  b.quaternion.copy(p.invert().multiply(d).multiply(w)); for (const x of list.slice(1)) x.quaternion.copy(b.quaternion); b.updateMatrixWorld(true);
+}
+// 2등신 팔은 굵기는 그대로 두고 길이만 늘인다
+function stretchArm(a, side, k) {
+  const up = a.B['arm' + side], fore = a.B['elbow' + side], tip = a.B['wrist' + side];
+  for (const [bone, child] of [[up, fore], [fore, tip]]) {
+    const rest = child.userData.rest ??= child.position.clone(); child.position.copy(rest).multiplyScalar(k);
+    if (!bone.userData.wraps) { const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), rest.clone().normalize()); bone.userData.wraps = bone.children.filter(c => c.isMesh).map(c => { const w = new THREE.Group(); w.quaternion.copy(q); c.quaternion.premultiply(q.clone().invert()); c.position.applyQuaternion(q.clone().invert()); bone.add(w); w.add(c); return w; }); }
+    for (const w of bone.userData.wraps) w.scale.y = k;
+  }
+}
+// 손이 상대 머리카락에 닿도록 어깨와 팔꿈치 각도를 푼다
+function grab(a, side, target, hand, stretch) {
+  const up = boneList(a, 'arm' + side), fore = boneList(a, 'elbow' + side), tip = boneList(a, 'wrist' + side); if (!up.length || !fore.length || !tip.length) return;
+  for (const b of [...up, ...fore, ...tip]) b.quaternion.identity();
+  if (stretch) stretchArm(a, side, 1);
+  a.root.updateMatrixWorld(true);
+  let S = worldOf(up[0]), E = worldOf(fore[0]), W = worldOf(tip[0]), L1 = S.distanceTo(E), L2 = E.distanceTo(W);
+  if (stretch) { // 2등신은 팔이 짧아서 만화처럼 늘어난다
+    const k = clamp((S.distanceTo(target) - hand) / (L1 + L2) * 1.08, 1, 3.2); stretchArm(a, side, k); a.root.updateMatrixWorld(true); E = worldOf(fore[0]); W = worldOf(tip[0]); L1 *= k; L2 *= k;
+  }
+  const dir = target.clone().sub(S), far = dir.length(); dir.normalize();
+  const d = clamp(far - hand, abs(L1 - L2) + .05, L1 + L2 - .02), q = (L1 * L1 - L2 * L2 + d * d) / (2 * d), h = sqrt(max(L1 * L1 - q * q, 0));
+  const pole = new THREE.Vector3(side === 'L' ? 1 : -1, -.5, 0).applyQuaternion(a.root.quaternion); pole.addScaledVector(dir, -pole.dot(dir)).normalize();
+  const elbow = S.clone().addScaledVector(dir, q).addScaledVector(pole, h);
+  turnBone(up, E.sub(S), elbow.sub(S));
+  E = worldOf(fore[0]); W = worldOf(tip[0]); turnBone(fore, W.sub(E), target.clone().sub(E));
+}
+function fight(t, ease) {
+  const K = brawlKit ??= makeBrawlKit(), tall = camera.aspect < 1, pairs = [[man, friend], [rival(), mae]];
+  const rush = ss(0, .9, t), who = pairs.flat();
+  pairs.forEach(([A, B], i) => {
+    // 둘이 서로 밀고 당기며 빙글빙글
+    const cx = (i ? 1 : -1) * (tall ? 2.6 : 8.6) + 1.1 * sin(t * 1.7 + i * 2), cz = STAGE + (tall ? (i ? -5 : 6) : 0) + .6 * sin(t * 2.3 + i), turn = .28 * sin(t * 1.3 + i * 1.9);
+    const gap = (i ? (miku ? 7.2 : 9.6) : 6.2) + (1 - rush) * 4 + .45 * sin(t * 5.2 + i);
+    [A, B].forEach((a, j) => {
+      const s = j ? 1 : -1; a.root.visible = true; a.at = [cx + s * cos(turn) * gap / 2, cz - s * sin(turn) * gap / 2]; a.face = -s * (i ? 1.05 : PI / 2 - .12) + turn; // 여자 쪽은 얼굴이 보이게 살짝 앞을 본다
+      const doll = a === mae || a === twin; if (doll) a.root.scale.setScalar(1.35);
+      act(a, 'fight', t + i * .37 + j * .21, ease, a === man ? FLOOR + 16.1 : a === friend ? FLOOR + 16.1 * TALL : FLOOR);
+      if (a === mae && miku) a.root.position.y += 1.3 + .8 * abs(sin(t * 7)); // 키가 작아서 폴짝폴짝 매달린다
+      if (a === miku) { // 상대가 작으니 허리를 푹 숙인다
+        for (const b of boneList(a, 'chest')) b.quaternion.setFromEuler(_e.set(.85 + .1 * sin(t * 9), 0, .1 * sin(t * 4.3)));
+        for (const [n, x] of [['legL', -.55], ['legR', -.55], ['kneeL', 1.1], ['kneeR', 1.1], ['footL', -.55], ['footR', -.55]]) for (const b of boneList(a, n)) b.quaternion.setFromEuler(_e.set(x, 0, 0));
+        a.root.position.y -= 1.2;
+      }
+      if (doll) for (const [n, x] of [['chest', .05], ['neck', 0]]) a.B[n].quaternion.setFromEuler(_e.set(x + .08 * sin(t * 11 + j * 2), 0, .14 * sin(t * 8 + j)));
+      a.root.updateMatrixWorld(true);
+    });
+  });
+  const skulls = who.map(skullOf);
+  who.forEach((a, n) => {
+    const foe = skulls[n ^ 1], me = skulls[n], doll = a === mae || a === twin, sideways = new THREE.Vector3(1, 0, 0).applyQuaternion(a.root.quaternion);
+    const toward = me.c.clone().sub(foe.c).setY(0).normalize(), yank = sin(t * 11 + n * 1.7);
+    for (const [side, s] of [['L', 1], ['R', -1]]) {
+      const at = toward.clone().multiplyScalar(.45).addScaledVector(sideways, .75 * s).add(new THREE.Vector3(0, doll ? 1.05 : .55, doll ? .55 : 0)).normalize(); // 큰 머리는 정수리 앞쪽을 잡아야 손이 보인다
+      grab(a, side, foe.c.clone().addScaledVector(at, foe.r * (.95 + .08 * yank * s)), doll ? .3 * a.root.scale.x : a === miku ? .9 : 1.1, doll);
+    }
+  });
+  // 화난 표시와 뽑힌 머리카락
+  const HAIR = who.map(a => a === man ? '#2e2521' : a === friend ? '#151310' : a === miku ? (outfit === 'plain' ? '#2bb6b0' : '#4fc3c0') : a === twin ? '#a98cff' : '#ffc6c4'), m = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), one = new THREE.Vector3();
+  who.forEach((a, n) => {
+    const { c, r } = skulls[n], mark = K.marks[n], tuft = K.tufts[n]; mark.visible = tuft.visible = rush === 1;
+    mark.position.set(c.x + (n % 2 ? 1 : -1) * r * .7, c.y + r + .7, c.z + .5); mark.scale.setScalar((a === man || a === friend ? 1.1 : 1.6) * (1 + .25 * abs(sin(t * 8 + n))));
+    tuft.material.color.set(HAIR[n]);
+    for (let i = 0; i < tuft.count; i++) {
+      const u = fr(t * (.55 + .35 * hash(i)) + hash(i + 31 * n)), h = hash(i + 7 * n) - .5, g = hash(i + 90 + n) - .5;
+      v.set(c.x + h * (r + 7 * u), c.y + r * .7 + (4 + 3 * hash(i + 3)) * u - 8 * u * u, c.z + g * (r + 5 * u));
+      q.setFromEuler(_e.set(u * 7 + i, u * 5, i * 2 + u * 9)); tuft.setMatrixAt(i, m.compose(v, q, one.setScalar(sin(PI * min(u * 1.1, 1)) * (a === man || a === friend ? .8 : 1.2))));
+    }
+    tuft.instanceMatrix.needsUpdate = true;
+  });
+  // 말풍선: 쌍마다 번갈아 소리친다
+  camera.updateMatrixWorld();
+  K.bubbles.forEach((d, i) => {
+    const step = floor(max(t - .5 - i * .4, 0) / .8), n = i * 2 + step % 2, { c, r } = skulls[n], p = c.clone(); p.y += r + 1.4; p.project(camera);
+    d.hidden = t < .5 + i * .4 || p.z > 1; if (d.hidden) return; d.textContent = YELLS[step % YELLS.length];
+    const w = d.offsetWidth, x = clamp((p.x + 1) / 2 * innerWidth - w / 2, 6, max(innerWidth - w - 6, 6)), y = clamp((1 - p.y) / 2 * innerHeight - d.offsetHeight - 6 - i * 4, 6, innerHeight - 170);
+    d.style.transform = `translate(${x + 2.5 * sin(t * 40)}px,${y}px)`;
+  });
+}
+function endFight() { // 말풍선·효과를 치우고 크기를 되돌린다
+  if (brawlKit) { brawlKit.bubbles.forEach(d => { d.hidden = true; }); [...brawlKit.marks, ...brawlKit.tufts].forEach(o => { o.visible = false; }); }
+  if (twin) twin.root.visible = false;
+  for (const a of [mae, twin]) if (a) { a.root.scale.setScalar(1); for (const side of ['L', 'R']) stretchArm(a, side, 1); }
+  if (before) { ({ mikuOn, friendOn, maeOn } = before); before = null; } // 싸움 전 친구 구성으로
+}
+async function startFight() {
+  if (starting || move === 'fight') return; starting = true;
+  const was = { mikuOn, friendOn, maeOn };
+  $('pick').hidden = true; $('credit').hidden = false; $('credit').textContent = '싸울 사람들 모으는 중…';
+  await new Promise(r => setTimeout(r, 60));
+  friend ??= buildFriend(); mae ??= buildMaeFriend();
+  if (!miku && !twin) {
+    await Promise.race([ready, new Promise(r => setTimeout(r, 2000))]);
+    if (saved?.length) await useFiles(saved);
+    if (!miku) try { await useFiles(await bundled(), true); } catch (e) { console.error(e); }
+    if (!miku) twin = buildTwin();
+    $('msg').textContent = '';
+  }
+  before = was; mikuOn = !!miku; friendOn = maeOn = true; $('credit').textContent = credit;
+  starting = false; move = 'fight'; t0 = 0; if (outfit === 'fairy') wear('plain'); arrange(); go('full');
+}
 const men = {}; let man = null, friend = null, friendOn = false, mae = null, maeOn = false, miku = null, mikuOn = false, move = 'sit', t0 = 0;
 const headSeat = head.position.clone(), seated = () => move === 'sit' || move === 'doze';
 const headTo = (bone, p) => { bone.add(head); head.position.set(headSeat.x - p[0], headSeat.y - p[1], headSeat.z - p[2]); };
@@ -1605,6 +1738,7 @@ function arrange() { // 자리 배치: 앉아 있으면 의자 옆, 서 있으�
   if (up) { if (man) man.root.visible = false; const k = ['fairy','idol','mae'].includes(outfit) ? outfit : 'plain'; man = men[k] ??= k === 'fairy' ? buildFairy() : k === 'idol' ? buildIdol() : k === 'mae' ? buildMaeMan() : buildStand(); }
   body.visible = !up; if (man) { man.root.visible = up; man.at = [manX(), STAGE]; man.face = 0; }
   if (up) headTo(man.B.neck, man.P.neck); else headTo(nape, NAPE);
+  if (twin) twin.root.visible = move === 'fight' && !miku;
   if (miku) { miku.root.visible = mikuOn; miku.at = up ? [spot('miku'), STAGE] : [4.6, -.6]; miku.face = up ? 0 : -.3; miku.flip = true; }
   if (friend) { dressFriend(); friend.root.visible = friendOn; friend.at = up ? [spot('friend'), STAGE - (mikuOn && move === 'break' ? 4 : 0)] : [-4.7, -1.4]; friend.face = up ? 0 : .12; friend.flip = !mikuOn; }
   if (mae) { mae.root.visible = maeOn; mae.at = up ? [spot('mae'), STAGE + (mikuOn && move === 'break' ? 5 : 0)] : [-10.4, 1]; mae.face = up ? 0 : .3; mae.flip = spot('mae') > 0; }
@@ -1620,13 +1754,13 @@ const wide = () => camera.aspect < 1 ? 1 / max(camera.aspect, .45) * .8 : 1; // 
 let fly = null, last = 0, view = 'quarter';
 const place = k => {
   const up = !seated(), o = up ? [manX(), UP + (move === 'fly' ? 1.7 : 0), STAGE] : [0, 0, 0], n = pals().length;
-  const [p, t] = (k === 'full' && DANCES[move]?.sit ? [[-3, 1.5, STAGE + 31 + n * 7], [0, -8.6, STAGE + 1]] : k === 'full' && move === 'break' ? [[-4, -2, STAGE + 54 + n * 11], [0, -6.6, STAGE]] : k === 'full' && up ? [[-5, 1, STAGE + 50 + max(n - 1, 0) * 12], [0, -4, STAGE]] : k === 'full' && maeOn ? [[-7, 4, 54], [mikuOn ? -1.5 : -3, -3.8, 0]] : k === 'full' && friendOn ? [[-6, 4, 45], [mikuOn ? 0 : -1.4, -3.6, 0]] : k === 'full' && mikuOn ? [[-12, 4, 41], [1.6, -4.4, 0]] : V[k].map(v => v.map((c, i) => c + o[i]))).map(v => new THREE.Vector3(...v));
-  p.sub(t); const half = up ? n * (n === 1 ? 4.4 : 3.3) * gap() + 5.5 : maeOn ? 12 : 0; // 줄 선 사람이 모두 들어올 거리. 좁은 화면일수록 멀어진다
+  const [p, t] = (k === 'full' && move === 'fight' ? (camera.aspect < 1 ? [[0, 16, STAGE + 50], [0, -4.5, STAGE]] : [[0, 3, STAGE + 46], [0, -4.2, STAGE]]) : k === 'full' && DANCES[move]?.sit ? [[-3, 1.5, STAGE + 31 + n * 7], [0, -8.6, STAGE + 1]] : k === 'full' && move === 'break' ? [[-4, -2, STAGE + 54 + n * 11], [0, -6.6, STAGE]] : k === 'full' && up ? [[-5, 1, STAGE + 50 + max(n - 1, 0) * 12], [0, -4, STAGE]] : k === 'full' && maeOn ? [[-7, 4, 54], [mikuOn ? -1.5 : -3, -3.8, 0]] : k === 'full' && friendOn ? [[-6, 4, 45], [mikuOn ? 0 : -1.4, -3.6, 0]] : k === 'full' && mikuOn ? [[-12, 4, 41], [1.6, -4.4, 0]] : V[k].map(v => v.map((c, i) => c + o[i]))).map(v => new THREE.Vector3(...v));
+  p.sub(t); const half = move === 'fight' ? (camera.aspect < 1 ? 8.5 : 16) : up ? n * (n === 1 ? 4.4 : 3.3) * gap() + 5.5 : maeOn ? 12 : 0; // 줄 선 사람이 모두 들어올 거리. 좁은 화면일수록 멀어진다
   return { t, p: p.multiplyScalar(max(wide(), 1, k === 'full' && n ? half / (.249 * camera.aspect) / p.length() : 0)).add(t) };
 };
 const $ = i => document.getElementById(i);
 const go = k => { fly = place(k); view = k; draw(); };
-const doMove = m => { if (['fairy', 'mae'].includes(outfit) && (m === 'sit' || m === 'doze')) wear('plain'); move = m; // 요정 옷은 서거나 날 때만 입는다
+const doMove = m => { if (m === 'fight') return startFight(); if (move === 'fight') endFight(); if (['fairy', 'mae'].includes(outfit) && (m === 'sit' || m === 'doze')) wear('plain'); move = m; // 요정 옷은 서거나 날 때만 입는다
   t0 = 0; arrange(); go(m === 'doze' && !pals().length ? 'doze' : 'full'); };
 const mikuShow = on => { mikuOn = on; $('pick').hidden = true; arrange(); go('full'); };
 // 고른 파일에 맞는 표기. 모르는 모델은 파일 이름만 보여 준다
@@ -1637,6 +1771,7 @@ let saved = null; const ready = store('readonly', f => f.get('files')).then(f =>
 const pickFile = () => { $('pick').hidden = !$('pick').hidden; };
 let busy = false, credit = '';
 const toggleMiku = async () => {
+  if (move === 'fight') doMove('idle');
   if (miku) return mikuShow(!mikuOn); if (busy) return; busy = true;
   $('credit').hidden = false; $('credit').textContent = '미쿠를 불러오는 중…';
   await Promise.race([ready, new Promise(r => setTimeout(r, 2000))]);
@@ -1651,8 +1786,9 @@ const bundled = () => Promise.all(BUNDLED.map(async name => { const q = await fe
 const useFiles = async (files, own) => { $('msg').textContent = '모델을 불러오는 중…'; try { const next = await loadMMD(files); if (miku) scene.remove(miku.root); miku = next; wear(outfit); $('credit').textContent = credit = own ? 'Sour式初音ミク: 제작 Sour暄 · 初音ミク ©Crypton Future Media, INC. www.piapro.net' : creditFor(miku.file); $('msg').textContent = ''; mikuShow(true); if (!own) store('readwrite', f => f.put(files, 'files')).catch(() => {}); } catch (e) { console.error(e); $('msg').textContent = e.message || '모델을 열지 못했어요.'; } };
 $('file').onchange = e => { if (e.target.files.length) useFiles([...e.target.files]); };
 
-const toggleMae = () => { mae ??= buildMaeFriend(); maeOn = !maeOn; $('pick').hidden = true; arrange(); go('full'); };
+const toggleMae = () => { if (move === 'fight') doMove('idle'); mae ??= buildMaeFriend(); maeOn = !maeOn; $('pick').hidden = true; arrange(); go('full'); };
 const toggleFriend = async () => {
+  if (move === 'fight') doMove('idle');
   if (!friend) { $('credit').hidden = false; $('credit').textContent = '익명의 친구를 부르는 중…'; await new Promise(r => setTimeout(r, 60)); friend = buildFriend(); $('credit').textContent = miku ? credit : ''; }
   friendOn = !friendOn; $('pick').hidden = true; arrange(); go('full');
 };
@@ -1664,7 +1800,7 @@ const feedBtn = (name, m) => [name, () => doMove(move === m ? 'idle' : m), () =>
 const MENU = {
   시점: [viewBtn('사진 각도', 'quarter'), viewBtn('정면', 'front'), viewBtn('옆모습', 'side'), ['뒷모습', () => { if (seated()) doMove('idle'); go('back'); }, () => view === 'back'], viewBtn('전체', 'full'),
     ['자동 회전', () => { controls.autoRotate = !controls.autoRotate; fly = null; }, () => controls.autoRotate]],
-  동작: [moveBtn('앉기', 'sit'), moveBtn('서기', 'idle'), moveBtn('꾸벅꾸벅 졸기', 'doze'), moveBtn('손 흔들기', 'wave'), moveBtn('드론 날리기', 'drone'), moveBtn('점프', 'jump'), moveBtn('기지개', 'stretch')],
+  동작: [moveBtn('앉기', 'sit'), moveBtn('서기', 'idle'), moveBtn('꾸벅꾸벅 졸기', 'doze'), moveBtn('손 흔들기', 'wave'), moveBtn('드론 날리기', 'drone'), moveBtn('점프', 'jump'), moveBtn('기지개', 'stretch'), moveBtn('💢 기갈', 'fight')],
   춤: [moveBtn('춤추기', 'dance'), moveBtn('통통 댄스', 'pop'), moveBtn('제로투', 'zerotwo'), moveBtn('500풍선 쏘기', 'balloon'), moveBtn('브레이크댄스', 'break'), moveBtn('배드 챌린지', 'bad'), moveBtn('체포하겠어', 'police'), moveBtn('네온', 'neon'), moveBtn('레드레드', 'red'), moveBtn('404', 'era'), moveBtn('루드', 'rude'), moveBtn('캐치 캐치', 'catch'), moveBtn('붐팔라', 'boom'), moveBtn('잇츠 미', 'itsme'), moveBtn('연애의 조건', 'love')],
   복장: [dressBtn('평상복', 'plain'), dressBtn('크리스마스', 'xmas'), dressBtn('요정', 'fairy'), dressBtn('걸그룹', 'idol'), dressBtn('메짱', 'mae')],
   친구: [['미쿠랑 같이있기', toggleMiku, () => mikuOn], ['익명의 친구랑 같이있기', toggleFriend, () => friendOn], ['메짱의 길이랑 같이있기', toggleMae, () => maeOn], ['모델 파일 바꾸기', pickFile, () => false]],
@@ -1686,7 +1822,7 @@ const mouse = { x: 0, y: 0 }; addEventListener('pointermove', e => { mouse.x = e
 const LINES = ['카페인조아', '디저트조아', '개.강.조.아', '아모르파티', '나자신일안한다'], say = $('say'); let sayAt = 2.5, sayOff = 0, bag = [];
 function speak(t) {
   if (t > sayAt) { if (!bag.length) { bag = LINES.map(l => [Math.random(), l]).sort((a, b) => a[0] - b[0]).map(l => l[1]); if (bag[0] === say.textContent) bag.push(bag.shift()); } say.textContent = bag.shift(); sayOff = t + 3; sayAt = t + 7 + Math.random() * 5; } // 섞어서 한 번씩 다 말한 뒤 다시 섞는다
-  const p = head.localToWorld(new THREE.Vector3(0, 1.6, 0)); p.y += 1.15; p.project(camera); say.classList.toggle('on', t < sayOff && p.z < 1); if (t > sayOff + .3) return;
+  const p = head.localToWorld(new THREE.Vector3(0, 1.6, 0)); p.y += 1.15; p.project(camera); say.classList.toggle('on', t < sayOff && p.z < 1 && move !== 'fight'); if (t > sayOff + .3) return;
   const w = say.offsetWidth, h = say.offsetHeight, x = (p.x + 1) / 2 * innerWidth, y = (1 - p.y) / 2 * innerHeight - h - 12, X = clamp(x - w / 2, 8, max(innerWidth - w - 8, 8)); // 화면 밖으로 나가지 않게
   say.style.transform = `translate(${X}px,${clamp(y, 8, innerHeight - h - 150)}px)`; say.style.setProperty('--tail', clamp(x - X - w / 2, 24 - w / 2, w / 2 - 24) + 'px');
 }
@@ -1706,12 +1842,18 @@ renderer.setAnimationLoop(ms => {
     body.scale.z = 1 + sin(t * 1.5) * .004;
     hands.forEach((h, i) => { h.rotation.x = .02 + .035 * sin(t * 9 + i * 2) * ss(.1, .6, sin(t * .7 + i)) * (1 - doze); });
   }
+  if (move === 'fight') {
+    friend.grip(false); fight(t0, soft); man.flutter?.(calm ? 0 : t); friend.flutter?.(calm ? 0 : t); miku?.flap?.(calm ? 0 : t); mae.flap?.(calm ? 0 : t); mae.flutter(calm ? 0 : t);
+    mae.blink(t0 % 2.6 > 1.6 ? 1 : 0); twin?.blink(t0 % 2.2 > 1.5 ? 1 : 0); // 눈 질끈
+    mealTime(t0, move); flyDrones(t0, false); if (balloons) balloons.visible = false;
+  } else {
   if (!seated()) { act(man, move, t0, soft, FLOOR + 16.1); man.flutter?.(calm ? 0 : t); }
   mealTime(t0, move); flyDrones(t0, move === 'drone');
   if (move === 'balloon') flyBalloons(t0); if (balloons) balloons.visible = move === 'balloon';
   if (friendOn) { const k = seated() || move === 'idle' ? 'arrest' : move; friend.flutter?.(calm ? 0 : t); friend.grip(k === 'arrest' || (k === 'police' && t0 % DANCES.police.len > 14.8)); act(friend, k, t0, soft, FLOOR + 16.1 * TALL); for (const e of friend.eyes) e.rotation.y = eyes[0].rotation.y; }
   if (mikuOn) act(miku, seated() ? (t % 14 > 10 ? 'wave' : 'idle') : move, t0, soft, FLOOR), miku.flap?.(calm ? 0 : t);
   if (maeOn) { act(mae, seated() ? (t % 11 > 8 ? 'wave' : 'idle') : move, t0, soft, FLOOR); mae.flutter(calm ? 0 : t); mae.flap?.(calm ? 0 : t); mae.blink(calm ? 0 : exp(-(((t % 3.7 - 2) / .07) ** 2))); }
+  }
   const b = t % 4.3, close = calm ? 0 : exp(-(((b - 4) / .07) ** 2));
   const shut = max(close, ss(.15, .5, doze));
   for (const l of lids) l.rotation.x = mix(-.45, .3, shut); // 윗눈꺼풀이 눈동자 위로 내려온다
