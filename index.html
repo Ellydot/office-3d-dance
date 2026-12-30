@@ -138,7 +138,7 @@ key.castShadow = true; key.shadow.mapSize.set(2048, 2048); key.shadow.radius = 5
 Object.assign(key.shadow.camera, { left: -11, right: 11, top: 11, bottom: -11, near: 1, far: 40 }); key.target.position.set(0, -3, 0);
 const rim = new THREE.DirectionalLight('#dfe9ff', .8); rim.position.set(7, 5, -5);
 scene.add(key, key.target, rim, new THREE.HemisphereLight('#ffffff', '#c9b8aa', .72));
-const camera = new THREE.PerspectiveCamera(28, 1, .2, 420);
+const camera = new THREE.PerspectiveCamera(28, 1, .65, 420);
 const controls = new OrbitControls(camera, renderer.domElement);
 Object.assign(controls, { enableDamping: true, minDistance: 4, maxDistance: 260, maxPolarAngle: 1.75, enablePan: false, autoRotateSpeed: 1.6 });
 const std = (color, roughness = .7, o = {}) => new THREE.MeshStandardMaterial({ color, roughness, ...o });
@@ -741,10 +741,10 @@ function bodiceDeco(geo) { // 은색 자수와 비즈: 옷 표면을 따라 붙�
   return g;
 }
 // 발레 머리: 앞머리 없이 싹 넘긴 올백 + 뒤통수 똥머리. 머리색은 각자 자기 색
-function bunWig(parent, scalp, mat, drop = 0, high = .95) { // drop: 2등신은 이마 선을 더 내린다
+function bunWig(parent, scalp, mat, drop = 0, high = .95, line = hairline) { // drop: 2등신은 이마 선을 더 내린다
   const g = new THREE.Group(); parent.add(g);
   const at = (a, t, lift) => { const d = [sin(a) * sin(t), cos(t), cos(a) * sin(t)]; let lo = 0, hi = 2.5; for (let i = 0; i < 22; i++) { const r = (lo + hi) / 2; scalp(d[0] * r, .25 + d[1] * r, -.1 + d[2] * r) < 0 ? lo = r : hi = r; } return [d[0] * (lo + lift), .25 + d[1] * (lo + lift), -.1 + d[2] * (lo + lift)]; };
-  const limit = new Map(), end = a => { if (!limit.has(a)) { let t = .2; while (t < 2.6) { const q = at(a, t, 0); if (q[1] < hairline(q[0], q[2]) - drop * max(cos(a), 0)) break; t += .02; } limit.set(a, t); } return limit.get(a); };
+  const limit = new Map(), end = a => { if (!limit.has(a)) { let t = .2; while (t < 2.6) { const q = at(a, t, 0); if (q[1] < line(q[0], q[2]) - drop * max(cos(a), 0)) break; t += .02; } limit.set(a, t); } return limit.get(a); };
   const paint = (geo, f) => { const q = geo.attributes.position, c = []; for (let i = 0; i < q.count; i++) { const k = f(q.getX(i), q.getY(i), q.getZ(i)); c.push(k, k, k); } geo.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); };
   const cap = sweep(160, 36, (u, v) => { const a = u * PI * 2; return at(a, .01 + v * end(a), .05 + .01 * sin(a * 70) * sin(v * PI)); }, mat, g);
   paint(cap.geometry, (x, y, z) => .85 + .5 * noise(x * 28, y * 3, z * 3)); // 빗어 넘긴 결
@@ -1291,12 +1291,21 @@ function dressMiku() {
   on('mae', miku.skull, () => [[ribbon(m.lilac, .62, [0, 0, 0], -.5), .85, 1.75, .75]]); on('idol', miku.skull, () => [[ribbon(idolMats().satin, .7, [0, 0, 0], .1), 0, 2.15, .55]]);
   if (outfit === 'ballet') miku.tights ??= whiteTights(miku.mesh); if (miku.tights) miku.tights.visible = outfit === 'ballet';
   on('ballet', miku.B.hips?.[0], () => [[tutu(.35, .9, 2.8, 2.7), 0, 0, 0]]);
-  if (outfit === 'ballet' && !miku.bun && miku.skull && miku.hairParts.length) {
+  if (outfit === 'ballet' && !miku.bun && miku.skull) {
     let color = '#39c5bb'; const img = miku.hairParts.find(q => q.map?.image)?.map.image;
     if (img) try { const c = document.createElement('canvas'); c.width = c.height = 1; const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(img, 0, 0, 1, 1); const d = x.getImageData(0, 0, 1, 1).data; color = `rgb(${d[0]},${d[1]},${d[2]})`; } catch {}
-    miku.bun = bunWig(miku.skull, skull, bunMat(color), .24, .38); miku.bun.scale.setScalar(1.6 / miku.k); miku.bun.position.set(0, .65 / miku.k, .1 / miku.k);
+    // 미쿠 전용 올백 헤어라인: 이마·관자놀이까지 올리고 뒷머리만 길게 남긴다.
+    const slickLine = (x,z) => {
+      const a=abs(atan2(x,z+.1));
+      return mix(.82,.67,ss(.3,1.07,a)) - 1.40*ss(1.10,2.35,a);
+    };
+    miku.bun = bunWig(miku.skull, skull, bunMat(color), 0, .38, slickLine);
+    miku.bun.scale.setScalar(1.6 / miku.k); miku.bun.position.set(0, .65 / miku.k, .1 / miku.k);
   }
-  if (miku.bun) { miku.bun.visible = outfit === 'ballet'; for (const q of miku.hairParts) q.visible = outfit !== 'ballet'; }
+  if (miku.bun) {
+    miku.bun.visible = outfit === 'ballet';
+    for (const q of miku.hairParts) q.visible = outfit === 'ballet' ? false : (miku.hairVisibility.get(q) ?? true);
+  }
   if (outfit === 'ballet' && !miku.crown && miku.skull) { const c = tiara(.45); c.position.set(0, 2.78 / miku.k, .25 / miku.k); c.scale.setScalar(1.1 / miku.k); miku.skull.add(c); miku.crown = c; } if (miku.crown) miku.crown.visible = outfit === 'ballet';
   for (const n in miku.extra) for (const o of miku.extra[n]) o.visible = n === outfit;
 }
@@ -1442,8 +1451,30 @@ async function loadMMD(files) {
   if (hat) { root.updateMatrixWorld(true); const at = m.worldToLocal(skullBone.getWorldPosition(new THREE.Vector3())); hat.position.set(0, (box.max.y - at.y) * .62, -.1); hat.rotation.set(-.2, 0, -.06); hat.scale.setScalar(1.08 / k); skullBone.add(hat); }
   safetyShorts(m, bone);
   const morph = ['まばたき'].map(n => m.morphTargetDictionary?.[n])[0];
-  const hairParts = [m.material].flat().filter((q, i) => { const d = parsed.materials[i], tex = parsed.textures[d.textureIndex] ?? ''; return !/眉|睫|目|brow|lash/i.test(d.name) && (/hair/i.test(tex) || /髪|髮|头发|頭髪|hair/i.test(d.name)); });
-  return { root, mesh: m, B, hat, hairParts, cloth: garments, white, extra: {}, k, skull: skullBone, file: base(model), arm: .42, leg: 3.8, blink: v => { if (morph !== undefined) m.morphTargetInfluences[morph] = v; } };
+  // 앞머리, 옆머리, 잔머리의 재질명이 다를 수 있다. 이름·텍스처·헤어 본의 가중치로 추가 분류한다.
+  const hairName = /髪|髮|头发|頭发|头髪|頭髮|前发|前髮|刘海|劉海|瀏海|鬓角|鬢角|发丝|髮絲|发梢|髮梢|马尾|馬尾|ツインテ|ポニーテ|前髪|後髪|横髪|毛先|hair|bangs?|fringe|ponytail|pigtail|locks/i;
+  const notHair = /眉|睫|瞳|虹彩|眼球|目|brow|lash|eyes?|face|顔|臉|脸|肌|skin/i;
+  const hairBones = new Set(m.skeleton.bones.flatMap((b,i)=>hairName.test(b.name)?[i]:[]));
+  const hGeo=m.geometry, hSI=hGeo.attributes.skinIndex, hSW=hGeo.attributes.skinWeight;
+  const hairWeighted = (i) => {
+    if (!hGeo.index || !hSI || !hSW || !hairBones.size) return false;
+    let total=0,strong=0;
+    for (const g of hGeo.groups) if(g.materialIndex===i) {
+      const step=Math.max(1,Math.floor(g.count/550));
+      for(let j=g.start;j<g.start+g.count;j+=step) {
+        const v=hGeo.index.getX(j); let w=0;
+        for(let k=0;k<4;k++) if(hairBones.has(hSI.getComponent(v,k))) w+=hSW.getComponent(v,k);
+        total++; if(w>.5) strong++;
+      }
+    }
+    return total>0 && strong/total>.42;
+  };
+  const hairParts = [m.material].flat().filter((q,i)=>{
+    const d=parsed.materials[i]??{}, name=String(d.name??q.name??''), tex=String(parsed.textures[d.textureIndex]??'');
+    return !notHair.test(name) && (hairName.test(name) || hairName.test(tex) || hairWeighted(i));
+  });
+  const hairVisibility=new Map(hairParts.map(q=>[q,q.visible]));
+  return { root, mesh: m, B, hat, hairParts, hairVisibility, cloth: garments, white, extra: {}, k, skull: skullBone, file: base(model), arm: .42, leg: 3.8, blink: v => { if (morph !== undefined) m.morphTargetInfluences[morph] = v; } };
 }
 
 /* ───────── 동작 ───────── */
@@ -2155,15 +2186,19 @@ const buildBanquet = () => {
   };
   // 따뜻한 색의 카펫과 단정한 목재 무대. 무대 상판은 기존 동작의 FLOOR와 동일하다.
   const carpet=tiled(canvasTex(512,512,(c,w,h)=>{c.fillStyle='#a48b78'; c.fillRect(0,0,w,h);
-    for(let y=0;y<h;y+=32)for(let x=0;x<w;x+=32){c.fillStyle=(x+y)%64?'#8f776733':'#e9cdbb29';c.fillRect(x,y,32,32);c.strokeStyle='#755d4c66';c.lineWidth=1;c.strokeRect(x+6,y+6,20,20);}
-    for(let i=0;i<14000;i++){let x=(i*251.59)%w,y=(i*121.23)%h;c.fillStyle=i%2?'#ffffff15':'#00000017';c.fillRect(x,y,1.8,5);}}),12,15);
+    for(let y=0;y<h;y+=32)for(let x=0;x<w;x+=32){c.fillStyle=(x+y)%64?'#8f776733':'#e9cdbb29';c.fillRect(x,y,32,32);c.strokeStyle='#755d4c33';c.lineWidth=2;c.strokeRect(x+6,y+6,20,20);}
+    for(let i=0;i<3500;i++){let x=(i*251.59)%w,y=(i*121.23)%h;c.fillStyle=i%2?'#ffffff0a':'#0000000b';c.fillRect(x,y,3,6);}}),12,15);
   const woodgrain=tiled(canvasTex(512,512,(c,w,h)=>{c.fillStyle='#a77b56';c.fillRect(0,0,w,h);for(let i=0;i<16;i++){let x=i*32;c.fillStyle=['#aa7954','#a77851','#b0845c','#9b6a49'][i%4];c.fillRect(x,0,31,h);c.fillStyle='#79533755';c.fillRect(x+31,0,1,h);for(let k=0;k<5;k++){c.strokeStyle='#5d362a22';c.beginPath();c.moveTo(x+4+k*5,0);c.bezierCurveTo(x+2+k*5,130,x+12+k*5,290,x+5+k*5,512);c.stroke();}}}),9,4);
   box(props,0,AF-.22,47,92,.44,120,std('#fff',.96,{map:carpet}));
-  box(props,0,(AF+FLOOR)/2,9,66,FLOOR-AF,32,darkWood);
-  box(props,0,FLOOR-.09,9,66,.18,32,std('#fff',.77,{map:woodgrain}));
+  // 무대 바닥은 단일 메시: 상판과 받침의 같은 높이 면이 겹치면 Z-fighting이 생긴다.
+  const stageWood=std('#fff',.77,{map:woodgrain});
+  box(props,0,(AF+FLOOR)/2,9,66,FLOOR-AF,32,[darkWood,darkWood,stageWood,darkWood,darkWood,darkWood]);
   box(props,0,FLOOR-.32,stageFront+.04,66,.20,.18,goldTrim);
   // 양쪽 계단과 가운데 통로
-  for(const x of [-28.5,28.5])for(let j=0;j<3;j++){const h=(3-j)*(FLOOR-AF)/3;box(props,x,AF+h/2,stageFront+.86+j*1.55,6.8,h,1.8,darkWood);box(props,x,AF+h+.025,stageFront+.86+j*1.55,6.9,.08,1.82,mat('#b28b65'));}
+  for(const x of [-28.5,28.5])for(let j=0;j<3;j++){
+    const h=(3-j)*(FLOOR-AF)/3, stepTop=mat('#b28b65');
+    box(props,x,AF+h/2,stageFront+.91+j*1.80,6.8,h,1.78,[darkWood,darkWood,stepTop,darkWood,darkWood,darkWood]);
+  }
   box(props,0,AF+.018,60,9.5,.035,70,mat('#76514b'));
   for(const x of [-4.65,4.65])box(props,x,AF+.04,60,.13,.04,70,mat('#c7ab80'));
   // 고전적인 호텔 연회장 벽과 몰딩. 전면은 열어 두어 모든 카메라에서 관람 가능.
@@ -2450,7 +2485,7 @@ const MENU = {
   시점: [viewBtn('사진 각도', 'quarter'), viewBtn('정면', 'front'), viewBtn('옆모습', 'side'), ['뒷모습', () => { if (seated()) doMove('idle'); go('back'); }, () => view === 'back'], viewBtn('전체', 'full'), viewBtn('연회장 전체', 'hall'),
     ['자동 회전', () => { controls.autoRotate = !controls.autoRotate; fly = null; }, () => controls.autoRotate]],
   동작: [moveBtn('앉기', 'sit'), moveBtn('서기', 'idle'), moveBtn('꾸벅꾸벅 졸기', 'doze'), moveBtn('손 흔들기', 'wave'), moveBtn('드론 날리기', 'drone'), ['바람불기', async () => { if (move === 'fight') doMove('idle'); if (!friendOn) await toggleFriend(); doMove('wind'); }, () => move === 'wind'], moveBtn('삐지기', 'sulk'), moveBtn('19금 봤을 때', 'spicy'), moveBtn('점프', 'jump'), moveBtn('기지개', 'stretch'), moveBtn('💢 기갈', 'fight')],
-  춤: [moveBtn('춤추기', 'dance'), moveBtn('통통 댄스', 'pop'), moveBtn('제로투', 'zerotwo'), moveBtn('큰손왔다', 'balloon'), moveBtn('브레이크댄스', 'break'), moveBtn('배드 챌린지', 'bad'), moveBtn('체포하겠어', 'police'), moveBtn('네온', 'neon'), moveBtn('레드레드', 'red'), moveBtn('404', 'era'), moveBtn('루드', 'rude'), moveBtn('캐치 캐치', 'catch'), moveBtn('붐팔라', 'boom'), moveBtn('잇츠 미', 'itsme'), moveBtn('연애의 조건', 'love')],
+  춤: [moveBtn('춤추기', 'dance'), moveBtn('통통 댄스', 'pop'), moveBtn('제로투', 'zerotwo'), moveBtn(‘큰손왔다’, 'balloon'), moveBtn('브레이크댄스', 'break'), moveBtn('배드 챌린지', 'bad'), moveBtn('체포하겠어', 'police'), moveBtn('네온', 'neon'), moveBtn('레드레드', 'red'), moveBtn('404', 'era'), moveBtn('루드', 'rude'), moveBtn('캐치 캐치', 'catch'), moveBtn('붐팔라', 'boom'), moveBtn('잇츠 미', 'itsme'), moveBtn('연애의 조건', 'love')],
   복장: [dressBtn('평상복', 'plain'), dressBtn('우빈 평상복', 'daily'), dressBtn('크리스마스', 'xmas'), dressBtn('요정', 'fairy'), dressBtn('걸그룹', 'idol'), dressBtn('메짱', 'mae'), dressBtn('도련님', 'prince'), dressBtn('🐰 몽실토끼', 'bunny'), dressBtn('🩰 발레리나', 'ballet')],
   친구: [['미쿠랑 같이있기', toggleMiku, () => mikuOn || (venue === 'banquet' && banquetStandinOn)], ['허연구원님이랑 같이있기', toggleFriend, () => friendOn], ['메짱의 길이랑 같이있기', toggleMae, () => maeOn]],
   먹이주기: [feedBtn('🍜 마라탕', 'eat'), feedBtn('🍱 도련님 도시락', 'lunch'), feedBtn('🍫 누드 빼빼로', 'stick'), feedBtn('🍒 딥초코체리 프라페', 'frappe'), feedBtn('🍰 바스크 치즈케이크', 'cake'), feedBtn('🐟 가오리찜', 'ray'), feedBtn('🍡 육구방앗간 찹쌀떡', 'mochi'), feedBtn('🌰 마카다미아 초콜릿', 'maca')],
@@ -2545,3 +2580,8 @@ toggleMiku().then(draw); // 미쿠는 처음부터 함께 있다
 </script>
 </body>
 </html>
+
+
+
+
+
