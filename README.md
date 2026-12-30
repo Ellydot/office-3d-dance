@@ -38,6 +38,17 @@ python3 -m http.server 8123
 | 먹이주기 | `MENU`의 `먹이주기`, 음식 모양 `buildMeal`·`buildLunch`·`buildSticks`·`buildFrappe`, 먹는 움직임 `DANCES`의 `food`, `mealTime` |
 | 사무실 꾸미기 | `회사 사무실` 주석 아래 (`team` 자리, `plant` 화분, `city` 창밖) |
 | 말풍선 대사 | `const LINES` |
+| 바람불기 | `SCENE.wind` (대사), `pose` 의 `wind`·`hold`·`brace`, `blow` |
+| 동작별 대사 | `const SCENE` |
+| 삐지기, 19금 봤을 때 | `DANCES.sulk`, `DANCES.spicy`, `peek` |
+| 도련님 복장, 부채 | `buildPrince`, `crown`, `fanning` |
+| 벽 간판 글씨 | `SIGN` |
+| 책상 꾸미기 | `deco`, `figures` |
+| 치즈케이크 | `buildCake` |
+| 가오리찜, 찹쌀떡, 마카다미아 초콜릿 | `buildRay`, `buildMochi`, `buildMaca` |
+| 몽실토끼 잠옷 (직접 디자인) | `buildBunny`, `bunnyHood`, `bunnyEars` |
+| 기갈 (친구가 추가) | `startFight`, `fight`, `YELLS` |
+| 우빈 평상복 | `chestPrint`, `wideLegs`, `wideSeat`, `buildDaily` |
 | 드론 | `dronePath` (비행 길), `buildDrone` |
 
 ## 지켜 주세요

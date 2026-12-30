@@ -11,16 +11,14 @@
   canvas{display:block;touch-action:none}
   #ui{position:fixed;left:12px;right:12px;bottom:20px;display:grid;justify-items:center;gap:8px;pointer-events:none}
   #ui>*{pointer-events:auto}[hidden]{display:none!important}
-  #tabs,#tray,#pick{padding:5px;border-radius:14px;background:#fffd;box-shadow:0 4px 20px #0002;max-width:100%;box-sizing:border-box}
+  #tabs,#tray{padding:5px;border-radius:14px;background:#fffd;box-shadow:0 4px 20px #0002;max-width:100%;box-sizing:border-box}
   #tabs,#tray{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none} #tabs button{min-width:72px}
   button{border:0;background:none;font:600 14px/1 inherit;font-family:inherit;padding:12px 16px;border-radius:10px;color:#3a3733;cursor:pointer;white-space:nowrap}
   button:hover{background:#0001} #tray button[aria-pressed=true]{background:#3a3733;color:#fff} #tabs button[aria-expanded=true]{background:#a5583a;color:#fff}
   button:focus-visible{outline:2px solid #a5583a;outline-offset:2px}
-  #pick{display:block;max-width:360px;padding:16px 18px;font-size:14px;line-height:1.6;color:#3a3733;background:#fff}
-  #pick p{margin:0 0 10px}#pick a{color:#a5432a}#pick input{font:inherit;max-width:100%}
   @media(max-width:600px){#tabs button{min-width:0;padding:12px 11px}}
-  #say{position:fixed;left:0;top:0;padding:11px 17px;border-radius:18px;background:#fff;color:#2b2825;font-size:17px;font-weight:700;white-space:nowrap;box-shadow:0 4px 18px #0003;pointer-events:none;opacity:0;transition:opacity .2s}#say.on{opacity:1}
-  #say::after{content:"";position:absolute;left:calc(50% + var(--tail,0px) - 9px);top:calc(100% - 1px);border:9px solid transparent;border-top:12px solid #fff;border-bottom:0}
+  .say{position:fixed;left:0;top:0;padding:11px 17px;border-radius:18px;background:#fff;color:#2b2825;font-size:17px;font-weight:700;white-space:nowrap;box-shadow:0 4px 18px #0003;pointer-events:none;opacity:0;transition:opacity .2s}.say.on{opacity:1}
+  .say::after{content:"";position:absolute;left:calc(50% + var(--tail,0px) - 9px);top:calc(100% - 1px);border:9px solid transparent;border-top:12px solid #fff;border-bottom:0}
   #credit{position:fixed;left:12px;top:12px;font-size:12px;line-height:1.5;color:#3a3733}
   .yell{position:fixed;left:0;top:0;padding:9px 14px;border-radius:16px;background:#fff;color:#c8281c;font-size:16px;font-weight:800;white-space:nowrap;box-shadow:0 4px 18px #0003;pointer-events:none}
   .yell::after{content:"";position:absolute;left:calc(50% - 8px);top:calc(100% - 1px);border:8px solid transparent;border-top:10px solid #fff;border-bottom:0}
@@ -31,13 +29,9 @@
 <body>
 <div id="load" role="status">모델을 빚는 중…</div>
 <div id="credit" hidden></div>
-<div id="say" aria-hidden="true"></div>
+<div id="say" class="say" aria-hidden="true"></div>
+<div id="say2" class="say" aria-hidden="true"></div>
 <div id="ui">
-  <div id="pick" hidden>
-    <p>가지고 있는 MMD 모델로 바꿀 수 있어요. 고른 파일은 이 브라우저에만 저장됩니다.</p>
-    <label>모델 파일(.zip) <input id="file" type="file" accept=".zip,.pmx,.pmd,image/*,.tga,.sph,.spa" multiple></label>
-    <p id="msg" role="status" style="margin:8px 0 0"></p>
-  </div>
   <div id="tray" role="group"></div>
   <nav id="tabs" aria-label="메뉴"></nav>
 </div>
@@ -342,14 +336,14 @@ const headGeo = setUV(mesh(headSDF, [-1.12, -2.45, -1.55], [1.12, 1.2, 1.24], .0
   }
   headGeo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); }
 // 고개를 숙이면 목 아래쪽은 옷깃 안에 남고 위쪽만 휘어지게 한다 (uBend = 숙인 각도)
-const uBend = { value: 0 };
+const uBend = { value: 0 }, uPout = { value: 0 }; // uPout = 입을 삐죽 내민 정도
 skinMat.onBeforeCompile = q => {
-  q.uniforms.uBend = uBend;
+  q.uniforms.uBend = uBend; q.uniforms.uPout = uPout;
   q.vertexShader = q.vertexShader.replace('#include <common>', `#include <common>
-uniform float uBend;
+uniform float uBend, uPout;
 mat2 unbend(float y) { float a = -uBend * (1. - smoothstep(-1.85, -.9, y)), c = cos(a), s = sin(a); return mat2(c, s, -s, c); }`)
     .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nobjectNormal.yz = unbend(position.y) * objectNormal.yz;')
-    .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed.yz = unbend(position.y) * (transformed.yz - vec2(-1.64, -.57)) + vec2(-1.64, -.57);');
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nfloat pout = uPout * step(.3, position.z) * exp(-position.x * position.x / .05 - pow(position.y + .67, 2.) / .016); transformed.z += .17 * pout; transformed.y += .035 * pout; transformed.x *= 1. - .4 * pout;\ntransformed.yz = unbend(position.y) * (transformed.yz - vec2(-1.64, -.57)) + vec2(-1.64, -.57);');
 };
 add(headGeo, skinMat, H);
 
@@ -543,16 +537,27 @@ const frontPrint = canvasTex(784, 1024, (c, w, h) => {
   for (const x of [165, 590]) { c.fillStyle = '#efecee'; c.fillRect(x, 770, 52, 135); c.fillStyle = '#3a363f'; c.fillRect(x - 6, 815, 66, 42); } c.fillStyle = '#8f8993'; c.fillRect(75, 825, 62, 44); c.fillRect(668, 800, 60, 42);
   grit(c, w, h, 6000); c.clearRect(0, h * .59, w, h * .04);
 });
-const uPrint = { value: 1 };
+// 우빈 평상복 앞판: 스프레이로 찍은 아치 글씨와 올이 풀린 덧댐 천
+const chestPrint = canvasTex(1024, 1024, (c, w, h) => {
+  const arc = (text, R, y, size) => { c.font = `900 ${size}px "Arial Black",Impact,sans-serif`; c.textAlign = 'center'; const a = size * .8 / R; [...text].forEach((l, i) => { c.save(); c.translate(w / 2, y + R); c.rotate((i - (text.length - 1) / 2) * a); c.fillText(l, 0, -R); c.restore(); }); };
+  c.fillStyle = '#d9d0cb'; arc('AVENUEMON', 620, 165, 122); arc('REGULAR', 620, 285, 112); c.font = '900 104px "Arial Black",Impact,sans-serif'; c.fillText('ST', 250, 760); c.fillText('AND', 715, 760); c.font = '800 46px Arial,sans-serif'; c.fillText('NEW YORK CITY', w / 2, 925);
+  c.globalCompositeOperation = 'destination-out'; for (let i = 0; i < 9000; i++) { c.globalAlpha = .35; c.fillRect(rnd() * w, rnd() * h, 1 + rnd() * 5, 1 + rnd() * 4); } for (const x of [335, 512, 640, 760]) { c.globalAlpha = .9; c.fillRect(x, 60, 7, 330); } c.globalAlpha = 1; c.globalCompositeOperation = 'source-over'; // 바랜 자국과 스텐실 틈
+  const p = new Path2D('M300 300 C360 350 520 270 640 285 C680 330 620 350 590 400 C640 430 690 410 700 350 C720 280 780 300 830 330 C770 350 760 420 735 480 C720 560 800 640 730 770 C700 850 600 800 560 850 C500 880 380 860 330 830 C380 700 330 560 365 440 C330 400 300 360 300 300 Z M455 470 L420 740 L520 740 Z M560 520 C640 540 650 610 570 620 Z M570 670 C680 680 670 760 580 750 Z');
+  c.fillStyle = '#7c6b58'; c.fill(p, 'evenodd'); c.lineJoin = 'round'; c.strokeStyle = '#5b4c3d'; c.lineWidth = 11; c.stroke(p); c.strokeStyle = '#a8967f'; c.lineWidth = 3; c.setLineDash([9, 6]); c.stroke(p);
+});
+const uPrint = { value: 1 }, uDaily = { value: 0 }, uBelly = { value: 0 };
 shirtMat.onBeforeCompile = q => {
-  Object.assign(q.uniforms, { uPrint, uBack: { value: backPrint }, uFront: { value: frontPrint } });
+  Object.assign(q.uniforms, { uPrint, uDaily, uBelly, uChest: { value: chestPrint }, uBack: { value: backPrint }, uFront: { value: frontPrint } });
   q.vertexShader = q.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vRest;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = position;');
   q.fragmentShader = q.fragmentShader.replace('#include <common>', `#include <common>
-varying vec3 vRest; uniform float uPrint; uniform sampler2D uBack, uFront;
+varying vec3 vRest; uniform float uPrint, uDaily, uBelly; uniform sampler2D uBack, uFront, uChest;
 vec4 printAt(sampler2D m, vec2 uv, float on) { vec4 t = texture2D(m, uv); vec2 e = step(vec2(0.), uv) * step(uv, vec2(1.)); return vec4(t.rgb, t.a * e.x * e.y * on * uPrint); }`)
     .replace('#include <map_fragment>', `#include <map_fragment>
 { vec4 a = printAt(uBack, vec2((.75 - vRest.x) / 1.5, (vRest.y + 4.9) / 1.15), step(vRest.z, -.25)), b = printAt(uFront, vec2((vRest.x - .2) / 1.02, (vRest.y + 7.15) / 1.4), step(0., vRest.z) * step(vRest.z, 1.5));
 diffuseColor.rgb = mix(mix(diffuseColor.rgb, a.rgb, a.a * .94), b.rgb, b.a * .94);
+if (uBelly > .5) { float q = length(vec2(vRest.x / .86, (vRest.y + 5.75) / 1.45)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1., .93, .84), smoothstep(1.02, .98, q) * step(.2, vRest.z) * step(vRest.z, 2.4)); }
+if (uDaily > .5) { vec2 u = vec2((vRest.x + 1.2) / 2.4, (vRest.y + 6.75) / 2.4), e = step(vec2(0.), u) * step(u, vec2(1.)); vec4 k = texture2D(uChest, u); diffuseColor.rgb = mix(diffuseColor.rgb, k.rgb, k.a * e.x * e.y * step(0., vRest.z) * step(vRest.z, 1.5) * .92);
+  float seam = abs(abs(vRest.x) - 1.28 - (vRest.y + 2.9) * .12); diffuseColor.rgb *= 1. - .35 * step(-3.9, vRest.y) * smoothstep(.02, .008, abs(seam - .022)); }
 float hem = min(abs(vRest.y + 7.68), abs(vRest.y + 7.74)); diffuseColor.rgb *= 1. - .3 * smoothstep(.02, .006, hem) * step(.3, fract(atan(vRest.x, vRest.z) * 26.)); }`);
 };
 const neckwear = [], cuffs = [];
@@ -576,7 +581,7 @@ neckwear.push(sweep(720, 12, (u, v) => {
 
 // 소매 골지 + 손
 const handSDF = (x, y, z) => {
-  let d = cap(x, y, z, 0, 0, -.6, 0, 0, .1, .2, .22);
+  let d = cap(x, y, z, 0, 0, -.35, 0, 0, .1, .2, .22);
   d = smin(d, ell(x, y, z, 0, .02, .5, .4, .16, .5), .18);
   const L = [.88, 1, .95, .76];
   for (let i = 0; i < 4; i++) {
@@ -597,10 +602,43 @@ for (const s of [-1, 1]) {
 }
 
 /* 하의 */
-const pantsSDF = (x, y, z) => { const ax = abs(x); let d = cap(ax, y, z, .46, -7.5, -.2, .9, -7.55, 3.9, .78, .62); d = smin(d, cap(ax, y, z, .9, -7.55, 3.9, .9, -11.4, 3.6, .6, .56), .2); return d - .04 * noise(x * 2, y * 2.2, z * 2.2); };
-add(setUV(mesh(pantsSDF, [-2.2, -12.2, -1.3], [2.2, -6.4, 4.9], .07), clothUV), cloth('#363539'), body);
+const pantsSDF = (x, y, z) => { // 앉은 바지: 허벅지 사이를 가르고 무릎에서 접힌 주름을 넣는다
+  const ax = abs(x), cx = mix(.62, .98, clamp(z / 3.9)); let d = smin(cap(ax, y, z, .62, -7.55, -.2, .98, -7.5, 3.85, .66, .55), cap(ax, y, z, .98, -7.5, 3.85, .95, -11.5, 3.6, .55, .48), .14);
+  d = smin(d, ell(x, y, z, 0, -7.35, -.2, 1.2, .95, .85), .16); if (abs(d) > .25) return smax(d, -11.62 - y, .03);
+  const w = noise(x * 1.6, y * 1.5, z * 1.6) * 1.8, near = (q, c, r) => exp(-(((q - c) / r) ** 2));
+  d -= .045 * near(ax, cx, .07) * ss(.4, 1.4, z) + .05 * sin((z + ax * .8) * 7 + w * 2) * near(z, .9, .7) + .05 * sin((y - z) * 7 + w * 2) * near(z, 3.6, .6) * near(y, -8, .8) + .055 * sin(y * 9.5 + w * 2) * near(y, -11, .5) + .03 * near(y, -11.47, .09);
+  d = smax(d, -11.62 - y, .03); return smax(d, -cap(ax, y, z, .95, -11.3, 3.6, .95, -13, 3.6, .36), .03) - .03 * noise(x * 1.8, y * 1.8, z * 1.8); };
+const seatWear = [add(setUV(mesh(pantsSDF, [-2.2, -12.2, -1.3], [2.2, -6.2, 4.9], .05), clothUV), cloth('#403f46'), body)];
 const shoe = mesh((x, y, z) => smax(smin(ell(x, y, z, 0, .12, .35, .42, .34, 1.0), cap(x, y, z, 0, .2, -.2, 0, .6, -.25, .4), .2), -y - .1, .06), [-.6, -.3, -.9], [.6, 1.2, 1.6], .05);
-for (const s of [-1, 1]) add(shoe, std('#e6e3dc', .7), body, [s * .9, -11.9, 3.75]);
+for (const s of [-1, 1]) seatWear.push(add(shoe, std('#e6e3dc', .7), body, [s * .9, -11.9, 3.75]));
+
+/* ───────── 우빈 평상복: 카키 맨투맨 + 핀턱 와이드 팬츠 + 검은 운동화 ───────── */
+const DAILY = { shirt: new THREE.Color('#8b7966'), rib: new THREE.Color('#7d6b59') }, line = (q, r) => exp(-((q / r) ** 2)), wideMat = cloth('#46403b', { roughness: .85, bumpScale: .25 });
+const tuck = q => .075 * line(q, .06) - .05 * line(q - .11, .06); // 한쪽으로 접어 눕힌 주름
+const wideLegs = () => mesh((x, y, z) => {
+  const ax = abs(x), k = clamp((-7.9 - y) / 8), cx = mix(.66, .9, k), cz = mix(-.15, -.1, k);
+  let d = smin(cap(ax, y, z, .62, -7.9, -.15, .9, -15.9, -.1, .64, .8), ell(x, y, z, 0, -7.55, -.2, 1.14, .98, .78), .2);
+  d = smax(d, mix(-.5, .05, ss(-8.7, -9.3, y)) - ax, .07); if (abs(d) > .25) return smax(d, -15.9 - y, .03); // 가랑이 아래로는 두 통이 붙지 않는다
+  const w = noise(x * 1.2 + 3, y * .6, z * 1.2) * 1.8, front = ss(cz, cz + .3, z) * ss(-7.95, -8.5, y), low = ss(-10, -14.5, y);
+  d -= front * (tuck(ax - cx) + tuck(ax - cx - .36) * ss(-11.4, -9, y)) + ss(cz, cz - .3, z) * ss(-7.95, -8.5, y) * .045 * line(ax - cx, .06); // 핀턱 두 줄, 가운데 줄은 밑단까지
+  d += .025 * line(z - cz, .05) * ss(cx, cx + .3, ax); // 옆선
+  d -= .045 * sin(atan2(ax - cx, z - cz) * 4 + w * 2.4) * low + .05 * sin(y * 6.5 + z * 2 + w * 2) * line(y + 15.1, .6) * front; // 넓은 통의 세로 주름과 신발 위 꺾임
+  d -= .03 * line(y + 15.7, .1); d = smax(d, -15.9 - y, .03); return smax(d, -cap(ax, y, z, .9, -15.5, -.1, .9, -17.5, -.1, .66), .03) - .02 * noise(x * 1.8, y * 1.2, z * 1.8);
+}, [-2.1, -16.2, -1.4], [2.1, -6.4, 1.4], .045);
+const wideSeat = () => mesh((x, y, z) => {
+  const ax = abs(x), cx = mix(.66, 1.04, clamp(z / 3.8)); let d = smin(cap(ax, y, z, .66, -7.5, -.2, 1.04, -7.45, 3.65, .74, .68), cap(ax, y, z, 1.04, -7.45, 3.65, 1.08, -11.7, 3.65, .68, .76), .12);
+  d = smin(d, ell(x, y, z, 0, -7.35, -.2, 1.25, .98, .88), .16); d = smax(d, mix(-.5, .05, ss(.5, 1.2, z)) - ax, .07); if (abs(d) > .25) return smax(d, -11.72 - y, .03);
+  const w = noise(x * 1.2, y * 1.1, z * 1.2) * 1.8, up = ss(-7.5, -7.2, y), shin = ss(-8, -9.5, y), face = ss(3.6, 3.9, z);
+  d -= up * (tuck(ax - cx) + tuck(ax - cx - .34) * ss(2.6, .8, z)) * ss(.1, .6, z) + shin * face * tuck(ax - 1.06) + .05 * sin((z + ax * .8) * 5.5 + w * 2) * line(z - 1, .8) + .05 * sin((y - z) * 6 + w * 2) * line(z - 3.4, .7) * line(y + 8.1, .9) + .045 * sin(atan2(ax - 1.06, z - 3.65) * 4 + w * 2.4) * shin;
+  d = smax(d, -11.72 - y, .03); return smax(d, -cap(ax, y, z, 1.08, -11.3, 3.65, 1.08, -13.5, 3.65, .62), .03) - .02 * noise(x * 1.8, y * 1.8, z * 1.8);
+}, [-2.2, -12, -1.4], [2.2, -6.2, 4.8], .05);
+const soleGeo = mesh((x, y, z) => smax((hypot(x / .47, (z - .33) / 1.1) - 1) * .45, abs(y + .03) - .09, .05), [-.6, -.25, -.95], [.6, .2, 1.6], .045);
+const sneaker = (parent, x, y, z) => { const g = new THREE.Group(); g.position.set(x, y, z); parent?.add(g); add(shoe, std('#1b1b1e', .75), g); add(soleGeo, std('#f1efea', .6), g); for (let i = 0; i < 4; i++) add(new RoundedBoxGeometry(.34, .035, .06, 2, .015), std('#3a3a3f', .7), g, [0, .47 - i * .035, .42 + i * .15]).rotation.x = .25; for (const s of [-1, 1]) add(new THREE.CapsuleGeometry(.035, .34, 4, 8), std('#f1efea', .6), g, [s * .4, .2, .2]).rotation.x = .9; return g; };
+let dailySeat = null;
+function setDailySeat(on) {
+  if (on && !dailySeat) { dailySeat = new THREE.Group(); body.add(dailySeat); add(setUV(wideSeat(), clothUV), wideMat, dailySeat); for (const s of [-1, 1]) sneaker(dailySeat, s * 1.05, -11.9, 3.75); }
+  if (dailySeat) dailySeat.visible = on; if (on) for (const m of seatWear) m.visible = false; neckwear[0].visible = !on;
+}
 
 /* ───────── 복장: 크리스마스 스웨터 + 산타 모자 ───────── */
 const nordic = canvasTex(1024, 1024, (c, w) => {
@@ -617,10 +655,33 @@ const furGeo = mesh((x, y, z) => { const l = Math.hypot(x / 1.12, z / 1.2), q = 
 const santaHat = () => { const g = new THREE.Group(); add(hatGeo, hatMat, g); add(furGeo, furMat, g); g.visible = false; return g; };
 const hat = santaHat(); hat.position.set(0, .66, -.16); hat.rotation.set(-.2, 0, -.06); H.add(hat);
 const plain = { shirt: shirtMat.color.clone(), rib: ribMat.color.clone() }; let outfit = 'plain';
+const gold = std('#e0b040', .28, { metalness: .55, emissive: '#6b4a08', emissiveIntensity: .45 });
+const crown = new THREE.Group(); crown.position.set(0, .86, -.14); crown.rotation.set(-.12, 0, -.08); crown.visible = false; H.add(crown); // 도련님 왕관
+{ const N = 160, g = new THREE.CylinderGeometry(.88, .8, 1, N, 1, true).translate(0, .5, 0), p = g.attributes.position; for (let i = 0; i <= N; i++) p.setY(i, .34 + .42 * abs(1 - (i / N * 8 % 1) * 2)); g.computeVertexNormals(); add(g, Object.assign(gold.clone(), { side: THREE.DoubleSide }), crown);
+  add(new THREE.TorusGeometry(.81, .06, 12, 64).rotateX(PI / 2), gold, crown); add(new THREE.SphereGeometry(.76, 32, 16, 0, PI * 2, 0, PI / 2).scale(1, .6, 1), std('#ff7fb6', .8), crown);
+  for (let i = 0; i < 8; i++) { const a = i / 8 * PI * 2; add(new THREE.SphereGeometry(.085, 16, 12), gold, crown, [sin(a) * .88, .8, cos(a) * .88]); add(new THREE.SphereGeometry(.075, 16, 12), std(i % 2 ? '#ff5fa2' : '#8fe3d0', .1), crown, [sin(a + PI / 8) * .84, .2, cos(a + PI / 8) * .84]); } }
+/* ───────── 몽실토끼 잠옷 (직접 디자인): 연보라 몸, 크림색 배, 한쪽 귀가 접힌 후드, 솜꼬리 ───────── */
+const BUNNY = { shirt: new THREE.Color('#b4a0e6'), rib: new THREE.Color('#fff0dc') }, bunnyMat = cloth('#b4a0e6', { bumpScale: .9, sheen: .5 }), bunnyIn = cloth('#ffc9b8', { bumpScale: .3 });
+let earGeo = null;
+const bunnyEars = () => { // 원점은 정수리. 왼쪽 귀는 서고 오른쪽 귀는 중간에서 접힌다
+  const g = new THREE.Group(), flat = (x, y, z, r) => smin(cap(x, y, z / .5, 0, -.2, 0, .12, .75, 0, .2 + r, .34 + r), cap(x, y, z / .5, .12, .75, 0, .16, 1.55, 0, .34 + r, .17 + r), .1) * .6;
+  const bent = (x, y, z, r) => smin(cap(x, y, z / .55, 0, -.2, 0, .14, .75, 0, .2 + r, .32 + r), cap(x, y, z / .55, .14, .75, 0, .95, .5, .3, .32 + r, .17 + r), .12) * .6;
+  earGeo ??= [flat, bent].map(f => [mesh((x, y, z) => f(x, y, z, 0), [-.6, -.6, -.5], [1.4, 2, .6], .04), mesh((x, y, z) => smax(f(x, y, z - .07, -.12), .02 - z, .03), [-.6, -.6, -.5], [1.4, 2, .6], .04)]);
+  for (const [s, k] of [[1, 0], [-1, 1]]) { const e = new THREE.Group(); e.position.x = s * .42; e.scale.x = s; e.rotation.z = -s * .1; g.add(e); add(earGeo[k][0], bunnyMat, e); add(earGeo[k][1], bunnyIn, e); } return g;
+};
+let hoodGeo = null;
+const bunnyHood = () => {
+  const g = new THREE.Group(), face = (x, y) => (hypot(x / .9, (y + .2) / 1) - 1) * .9;
+  hoodGeo ??= [mesh((x, y, z) => { const o = smin(ell(x, y, z, 0, .12, -.16, 1.36, 1.34, 1.42), cap(x, y, z, 0, -1.0, -.25, 0, -1.6, -.3, .98, .9), .3); return smax(smax(smax(o, -(o + .13), .03), -max(face(x, y), .15 - z), .06), -1.75 - y, .05); }, [-1.6, -2, -1.8], [1.6, 1.7, 1.5], .05),
+    mesh((x, y, z) => { const o = smin(ell(x, y, z, 0, .12, -.16, 1.36, 1.34, 1.42), cap(x, y, z, 0, -1.0, -.25, 0, -1.6, -.3, .98, .9), .3); return max(hypot(o + .03, face(x, y)) - .1, .1 - z); }, [-1.6, -2, 0], [1.6, 1.7, 1.6], .045)];
+  add(hoodGeo[0], bunnyMat, g); add(hoodGeo[1], cloth('#fff0dc', { bumpScale: 1.2 }), g); const e = bunnyEars(); e.position.set(0, 1.32, -.2); g.add(e); g.visible = false; return g;
+};
+let hood = null; const seatMats = seatWear.map(m => m.material);
+function setBunny(on) { if (on && !hood) { hood = bunnyHood(); H.add(hood); } if (hood) hood.visible = on; uBelly.value = +on; seatWear.forEach((m, i) => { m.material = on ? bunnyMat : seatMats[i]; }); neckwear[1].visible = !on; if (on) neckwear[0].visible = false; }
 const wear = o => {
-  outfit = o; const x = o === 'xmas'; uPrint.value = x ? 0 : 1; hat.visible = x; sprigs.visible = false; setIdolSeat(o === 'idol'); if (o !== 'idol') showMaeHair(o === 'mae'); else if (maeHair) maeHair.visible = false; if (miku?.hat) miku.hat.visible = x;
-  shirtMat.map = x ? nordic : null; shirtMat.color.copy(x ? new THREE.Color('#fff') : plain.shirt); shirtMat.needsUpdate = true;
-  ribMat.color.copy(x ? new THREE.Color('#f3ece0') : plain.rib);
+  outfit = o; const x = o === 'xmas'; const royal = o === 'prince'; uPrint.value = x || royal || o === 'daily' || o === 'bunny' ? 0 : 1; hat.visible = x; crown.visible = royal; sprigs.visible = false; setIdolSeat(o === 'idol'); const daily = o === 'daily'; setDailySeat(daily); uDaily.value = +daily; const bunny = o === 'bunny'; setBunny(bunny); if (o !== 'idol') showMaeHair(o === 'mae'); else if (maeHair) maeHair.visible = false; if (miku?.hat) miku.hat.visible = x;
+  shirtMat.map = x ? nordic : null; shirtMat.color.copy(x ? new THREE.Color('#fff') : royal ? new THREE.Color('#f6f1e8') : (daily ? DAILY : bunny ? BUNNY : plain).shirt); shirtMat.needsUpdate = true;
+  ribMat.color.copy(x ? new THREE.Color('#f3ece0') : royal ? new THREE.Color('#e2b95a') : (daily ? DAILY : bunny ? BUNNY : plain).rib);
 };
 
 /* ───────── 의자 + 걸쳐 둔 검은 재킷 ───────── */
@@ -694,6 +755,11 @@ const tiled = (t, x, y) => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.
   flat(ROOM - 6, 22, new THREE.MeshBasicMaterial({ map: city }), 0, 7, -6.95);
   for (let i = 0; i <= 7; i++) flat(i % 7 ? .5 : 1, 22, frame, (i / 7 - .5) * (ROOM - 6), 7); for (const y of [-4, 11, 18]) flat(ROOM - 6, y === 11 ? .35 : .7, frame, 0, y, -6.88);
   for (let i = 0; i < 7; i++) flat(11.2, [3.2, 5, 3.2, 3.2, 6.5, 3.2, 4.2][i], std('#dfe0dc', .9), ((i + .5) / 7 - .5) * (ROOM - 6), 17.8 - [3.2, 5, 3.2, 3.2, 6.5, 3.2, 4.2][i] / 2, -6.86); // 롤 블라인드
+  // 벽 간판
+  const SIGN = '임우빈 키우기', sign = canvasTex(2048, 440, (c, w, h) => { c.fillStyle = '#fff4f8'; c.fillRect(0, 0, w, h); c.strokeStyle = '#ff8fbd'; c.lineWidth = 16; c.beginPath(); c.roundRect(34, 34, w - 68, h - 68, 60); c.stroke();
+    c.font = '900 236px "Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round'; c.lineWidth = 44; c.strokeStyle = '#fff'; c.shadowColor = '#c2447a66'; c.shadowBlur = 26; c.shadowOffsetY = 12; c.strokeText(SIGN, w / 2, h / 2 + 8); c.shadowColor = 'transparent'; c.fillStyle = '#ff4f98'; c.fillText(SIGN, w / 2, h / 2 + 8);
+    for (const x of [215, w - 215]) { c.save(); c.translate(x, h / 2 + 10); c.scale(1.7, 1.7); c.fillStyle = '#ff8fbd'; c.beginPath(); c.moveTo(0, 44); c.bezierCurveTo(-70, -6, -44, -58, 0, -26); c.bezierCurveTo(44, -58, 70, -6, 0, 44); c.fill(); c.restore(); } });
+  add(new RoundedBoxGeometry(21.4, 4.9, .3, 4, .14), std('#ff8fbd', .5), office, [0, 8.2, -6.6]); flat(20.8, 4.47, new THREE.MeshBasicMaterial({ map: sign }), 0, 8.2, -6.43);
   // 동료 자리: 주인공 책상과 의자를 그대로 복사한다 (주머니와 걸어 둔 옷은 빼고)
   const team = (x, z, turn = 0) => { const g = new THREE.Group(), d = desk.clone(), c = chair.clone(); d.remove(d.children.find(m => m.material?.map === owl)); c.remove(c.children[0]); g.add(d, c); g.position.set(x, 0, z); g.rotation.y = turn; c.rotation.y = rnd() - .5; const n = rnd() * 3 | 0;
     add(new THREE.CylinderGeometry(.34, .3, .8, 20), std(['#d9634c', '#4d7fa8', '#e2b84c'][n], .4), g, [-2.6, D + .4, 4.2]); for (let i = 0; i < 3 + n; i++) box(1.9, .14, 2.5, [white, wood, std('#6f8fae', .7)][i % 3], [-4.1, D + .08 + i * .15, 5.6], g).rotation.y = (rnd() - .5) * .25;
@@ -723,8 +789,22 @@ const tiled = (t, x, y) => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.
 
 /* ───────── 일어선 몸: 관절 + 자동 스킨 가중치 (처음 쓸 때 만든다) ───────── */
 const S = [1.38, -2.8, -.25], E = [2.1, -5.0, -.2], W = [2.65, -7.2, .1], HP = [.6, -7.9, -.15], K = [.68, -11.9, -.05], A = [.74, -15.5, -.2];
+// 바지: 가랑이부터 두 다리를 가르고 앞뒤 주름선, 옆선, 무릎과 밑단 주름, 속이 빈 바짓부리를 만든다
+let slacks = null;
+const trousers = () => slacks ??= mesh((x, y, z) => {
+  const ax = abs(x), k = clamp((-7.9 - y) / 7.6), cx = mix(.64, .79, k), cz = mix(-.15, -.2, k);
+  let d = smin(cap(ax, y, z, .64, -7.9, -.15, .74, -11.9, -.08, .6, .5), cap(ax, y, z, .74, -11.9, -.08, .79, -15.9, -.2, .5, .47), .15);
+  d = smin(d, ell(x, y, z, 0, -7.55, -.2, 1.16, .98, .8), .16); if (abs(d) > .25) return smax(d, -15.6 - y, .03);
+  const at = (c, r) => exp(-(((y - c) / r) ** 2)), w = noise(x * 1.6 + 3, y * 1.2, z * 1.6) * 1.8, line = (q, r) => exp(-((q / r) ** 2)), side = Math.sign(x);
+  d -= .05 * line(ax - cx, .07) * ss(-8.6, -9.6, y) * (1 - .55 * at(-11.9, .8)); // 다림질한 주름선
+  d += .03 * line(z - cz, .05) * ss(cx, cx + .2, ax); // 옆선
+  d -= .05 * sin(y * 7 + (ax - cx) * 5 * side + w * 2) * at(-12, .75) + .06 * sin(y * 9.5 + z * 2.5 + w * 2) * at(-15, .6) + .045 * sin((y + ax * 1.5) * 8 + w) * at(-8.95, .5); // 무릎, 밑단에 쌓인 주름, 가랑이에서 뻗는 주름
+  d -= .035 * line(y + 15.45, .09); // 접어 박은 밑단
+  d = smax(d, -15.6 - y, .03); d = smax(d, -cap(ax, y, z, .79, -15.25, -.2, .79, -17, -.2, .36), .03);
+  return d - .03 * noise(x * 1.8, y * 1.6, z * 1.8);
+}, [-1.9, -16, -1.5], [1.9, -6.4, 1.3], .045);
 // 맨투맨이나 재킷 + 바지. legs: 허벅지·무릎·발목 굵기
-const suit = ({ trunk = core, arm = 0, seat = 0, split = false, calf = 0, legs = [.64, .6, .6], shirt = shirtMat, pants = '#363539' } = {}) => [
+const suit = ({ trunk = core, arm = 0, seat = 0, split = false, calf = 0, legs = [.64, .6, .6], shirt = shirtMat, pants = '#403f46', cut = trousers } = {}) => [
   // split: 몸집이 크면 소매가 옆구리에 붙어 늘어나므로 몸통과 소매를 따로 만든다
   ...(split ? ['torso', 'sleeve'] : ['top']).map(part => [mesh((x, y, z) => {
     const ax = abs(x); let d = part === 'sleeve' ? 9 : smax(trunk(x, y, z), -7.95 - y, .06);
@@ -732,9 +812,13 @@ const suit = ({ trunk = core, arm = 0, seat = 0, split = false, calf = 0, legs =
     if (abs(d) < .3) { const w = noise(x * .8 + 4, y * .7, z * .8) * 1.4; d -= .036 * (1 - sqrt(noise(x * .9, y * 1.1 + ax + w, z * .9) ** 2 + .006) * 2) * ss(-2.4, -3.6, y) + .05 * exp(-(((y + 7) / .6) ** 2)) * sin(y * 9 + w * 4 + ax) + .05 * exp(-(((y + 5) / .7) ** 2)) * ss(1.4, 1.8, ax) * .45 * sin(y * 8 + w * 3); }
     return smax(d, -cap(x, y, z, 0, -1.2, -.2, 0, -2.5, -.18, .56), .05);
   }, [-3.4, -8.3, -2.3], [3.4, -1.3, 2.2], .05), shirt, part]),
-  [mesh((x, y, z) => { const ax = abs(x); let d = ell(x, y, z, 0, -7.6, -.2, 1.16 + seat, .95, .78 + seat); d = smin(d, min(cap(ax, y, z, ...HP, ...K, legs[0], legs[1]), calf ? smin(cap(ax, y, z, ...K, .72, -13.2, -.24, legs[1], calf), cap(ax, y, z, .72, -13.2, -.24, ...A, calf, legs[2]), .1) : cap(ax, y, z, ...K, ...A, legs[1], legs[2])), .2);
-    if (calf && abs(d) < .2) { const w = noise(x * 2, y * 1.5, z * 2) * 1.6, at = (c, r) => exp(-(((y - c) / r) ** 2)); d -= .034 * sin(y * 13 + (z + ax) * 3 + w * 3) * (at(-8.7, .55) + at(-11.9, .6) + .9 * at(-15.1, .6)); } // 꽉 끼어 당겨진 주름: 사타구니·무릎·발목
-    d = smax(d, -15.72 - y, .05); return d - .035 * noise(x * 2, y * 2.2, z * 2.2); }, [-1.9, -16, -1.5], [1.9, -6.4, 1.3], .06), typeof pants === 'string' ? cloth(pants) : pants, 'legs']];
+  [calf ? mesh((x, y, z) => { const ax = abs(x); let d = ell(x, y, z, 0, -7.6, -.2, 1.16 + seat, .95, .78 + seat); d = smin(d, min(cap(ax, y, z, ...HP, ...K, legs[0], legs[1]), calf ? smin(cap(ax, y, z, ...K, .72, -13.2, -.24, legs[1], calf), cap(ax, y, z, .72, -13.2, -.24, ...A, calf, legs[2]), .1) : cap(ax, y, z, ...K, ...A, legs[1], legs[2])), .2);
+    d = smax(d, mix(-.5, .045, ss(-9, -9.7, y)) - ax, .08); // 가랑이 아래로 두 다리를 가른다
+    if (abs(d) < .25) { const w = noise(x * 2, y * 1.5, z * 2) * 1.6, front = ss(-.1, .25, z), k = clamp((-7.9 - y) / 7.6), cx = mix(.62, .74, k), cz = mix(-.15, -.22, k);
+      d -= .045 * sin((y + ax * .9) * 10 + w * 2) * line(y + 8.9, .6) * front + .05 * sin(y * 11 + (z + ax) * 2 + w * 2.5) * line(y + 11.95, .65) + .06 * sin(y * 12 + z * 3 + w * 2) * line(y + 15, .6); // 사타구니에서 뻗는 주름, 무릎, 발목에 쌓인 주름
+      d += .035 * line(z - cz, .045) * ss(cx, cx + .15, ax) + .035 * line(ax - .85 + (y + 8.1) * .55, .04) * front * ss(-9.1, -8.9, y); // 옆선과 주머니 입구
+      d += .03 * line(y + 15.4, .035); } // 밑단 박음질
+    d = smax(d, -15.72 - y, .04); return d - .025 * noise(x * 2, y * 2.2, z * 2.2); }, [-1.9, -16, -1.5], [1.9, -6.4, 1.3], .045) : cut(), typeof pants === 'string' ? cloth(pants) : pants, 'legs']];
 function buildStand(o = {}) {
   const root = new THREE.Group(), B = {}, P = {};
   const joint = (n, parent, x, y, z) => { const b = B[n] = new THREE.Bone(); P[n] = [x, y, z]; const q = P[parent] ?? [0, 0, 0]; b.position.set(x - q[0], y - q[1], z - q[2]); (B[parent] ?? root).add(b); };
@@ -794,7 +878,7 @@ function makeWings(size = 1) {
   const wings = [-1, 1].map(s => { const g = new THREE.Group(); g.position.set(s * .2, -3.9, -1.35); g.scale.setScalar(size); for (const [k, rz] of [[1, 0], [.66, -1.25]]) { const m = add(wingGeo, wingMat, new THREE.Group()); m.castShadow = m.receiveShadow = false; m.scale.set(s * k, k, 1); m.rotation.z = s * rz; g.add(m); } return g; });
   return { wings, flap: t => wings.forEach((w, i) => { w.rotation.y = (i ? -1 : 1) * -(.3 + .32 * sin(t * 11)); }) };
 }
-// 익명의 친구 몸집: 같은 옷을 둥근 몸에 맞춘다
+// 허연구원님 몸집: 같은 옷을 둥근 몸에 맞춘다
 const roundTrunk = (x, y, z) => smin(core(x, y, z) - .2, ell(x, y, z, 0, -6.1, .16, 1.65, 1.85, 1.42), .5);
 const frontOf = (f, x, y) => { let z = 2.8; for (let i = 0; i < 90; i++) z -= max(f(x, y, z) * .6, .002); return z; };
 let gunGeo, friendSkin;
@@ -830,10 +914,31 @@ function buildFairy(tall = false) {
   return a;
 }
 
-/* ───────── 익명의 친구 (처음 부를 때 만든다) ───────── */
+/* ───────── 도련님 복장: 흰 예복, 핑크 망토, 왕관 ───────── */
+function buildBunny() {
+  const trunk = (x, y, z) => core(x, y, z) - .16 * ss(-2.8, -4, y);
+  const legs = () => mesh((x, y, z) => { const ax = abs(x); let d = smin(smin(cap(ax, y, z, ...HP, .72, -11.9, -.05, .68, .62), cap(ax, y, z, .72, -11.9, -.05, .8, -14.9, -.15, .62, .6), .15), ell(x, y, z, 0, -7.6, -.2, 1.26, 1, .92), .25);
+    d = smax(d, mix(-.5, .04, ss(-8.9, -9.5, y)) - ax, .07); d -= .05 * sin(y * 6 + ax * 3) * line(y + 14.7, .6); return smax(d, -15.5 - y, .1); }, [-2.2, -15.8, -1.6], [2.2, -6.2, 1.4], .055);
+  const tail = add(crumb(new THREE.SphereGeometry(.52, 28, 20), .08), furMat, new THREE.Group(), [0, -7.5, -1.25]), buttons = [-3.55, -4].map(y => { const b = add(new THREE.SphereGeometry(.12, 16, 12), std('#ffb84d', .35), new THREE.Group(), [0, y, frontOf(trunk, 0, y) + .02]); b.scale.z = .6; return [b, 'chest']; });
+  return buildStand({ meshes: suit({ trunk, arm: .12, pants: bunnyMat, cut: legs }), bulk: .08, neckwear: [], shoes: '#fff0dc', extra: [[tail, 'hips'], ...buttons] });
+}
+const buildDaily = () => buildStand({ meshes: suit({ trunk: (x, y, z) => core(x, y, z) - .1 * ss(-3, -4.2, y), arm: .08, pants: wideMat, cut: wideLegs }), neckwear: neckwear.slice(1), hideShoes: true, extra: [[1, 'L'], [-1, 'R']].map(([s, n]) => [sneaker(null, s * .82, -16, .1), 'foot' + n]) });
+function buildPrince() {
+  const cape = new THREE.Group(), trim = new THREE.Group(), pink = cloth('#ff86bb', { side: THREE.DoubleSide, bumpScale: .3, sheen: .4 }), at = (a, u, out = 0) => { const R = mix(1.75, 3, u ** .8) + out + .16 * u * sin(a * 11); return [sin(a) * R, -11.6 * u, .55 - cos(a) * R * .72 - .5 * u]; };
+  cape.position.set(0, -2.3, -.35); sweep(40, 120, (u, v) => at((v * 2 - 1) * 1.25, u), pink, cape);
+  for (const k of [-1, 1]) sweep(60, 10, (u, v) => { const [x, y, z] = at(k * 1.25, u), q = v * PI * 2; return [x + cos(q) * .2, y, z + sin(q) * .2]; }, furMat, cape); // 털 테두리
+  sweep(120, 10, (u, v) => { const [x, y, z] = at((u * 2 - 1) * 1.27, 1), q = v * PI * 2; return [x + cos(q) * .16, y + sin(q) * .3, z]; }, furMat, cape);
+  const fur = add(new THREE.TorusGeometry(1.12, .34, 16, 60).rotateX(PI / 2).scale(1.28, 1.25, 1), furMat, trim, [0, -2.42, -.22]); fur.rotation.x = .16;
+  const front = (x, y) => { let z = 2.4; for (let i = 0; i < 90; i++) { const d = torso0(x, y, z); if (d < .003) break; z -= max(d * .6, .003); } return z; };
+  for (const k of [-1, 1]) for (let i = 0; i < 4; i++) { const x = k * .42, y = -3.6 - i * .85; add(new THREE.SphereGeometry(.13, 18, 12).scale(1, 1, .6), gold, trim, [x, y, front(x, y) + .02]); }
+  add(new THREE.SphereGeometry(.24, 24, 16).scale(1, 1.2, .7), std('#ff4f98', .08), trim, [0, -2.85, front(0, -2.95) + .14]); add(new THREE.TorusGeometry(.27, .05, 10, 32).scale(1, 1.2, 1), gold, trim, [0, -2.85, front(0, -2.95) + .12]);
+  const a = buildStand({ extra: [[cape, 'chest'], [trim, 'chest']], shoes: '#fff6ec' }); a.flutter = t => { cape.rotation.x = .05 + .035 * sin(t * 1.7); cape.rotation.z = .02 * sin(t * 1.1); }; return a;
+}
+
+/* ───────── 허연구원님 (처음 부를 때 만든다) ───────── */
 const FRIEND = { jaw: 1, nose: 1.22, lip: 1.2, smile: .3, lidUp: .036, lidLow: .021, brow: .55 }, TALL = 183 / 168;
 const gunSDF = (x, y, z) => { // 검지는 앞으로, 엄지는 위로, 나머지는 접은 손
-  let d = cap(x, y, z, 0, 0, -.6, 0, 0, .1, .2, .22); d = smin(d, ell(x, y, z, 0, .02, .5, .38, .17, .48), .18);
+  let d = cap(x, y, z, 0, 0, -.35, 0, 0, .1, .2, .22); d = smin(d, ell(x, y, z, 0, .02, .5, .38, .17, .48), .18);
   d = smin(d, cap(x, y, z, -.28, .04, .8, -.3, .05, 1.62, .1, .072), .05);
   for (const X of [-.08, .12, .3]) { let f = cap(x, y, z, X, .04, .8, X, -.1, 1.12, .1, .095); f = smin(f, cap(x, y, z, X, -.1, 1.12, X, -.36, .86, .095, .085), .04); d = smin(d, f, .04); }
   let t = cap(x, y, z, -.22, 0, .25, -.55, .02, .56, .14, .11); t = smin(t, cap(x, y, z, -.55, .02, .56, -.95, .02, .66, .11, .075), .05); return smin(d, t, .1);
@@ -857,8 +962,8 @@ function buildFriend() {
   const trunk = (x, y, z) => smin(core(x, y, z) - .26, ell(x, y, z, 0, -6.1, .18, 1.78, 1.95, 1.6), .6), frontZ = (x, y) => { let z = 2.8; for (let i = 0; i < 90; i++) z -= max(trunk(x, y, z) * .6, .002); return z; };
   // 진: 사선으로 짠 데님 무늬
   const weave = canvasTex(256, 256, (c, w) => { c.fillStyle = '#ececf0'; c.fillRect(0, 0, w, w); c.strokeStyle = '#9a9db0'; c.lineWidth = 2; for (let i = -w; i < w; i += 8) { c.beginPath(); c.moveTo(i, 0); c.lineTo(i + w, w); c.stroke(); } }); weave.wrapS = weave.wrapT = THREE.RepeatWrapping; weave.repeat.set(3, 3);
-  const denim = cloth('#37373d', { map: weave, bumpScale: .2, roughness: .8, sheen: .1 });
-  const tmp = new THREE.Group(), zipMat = std('#9a9da6', .4, { metalness: .3 }), meshes = suit({ trunk, split: true, arm: .17, seat: .32, calf: .5, legs: [.9, .53, .29], shirt: black, pants: denim });
+  const denim = cloth('#4a4c57', { map: weave, bumpScale: .2, roughness: .8, sheen: .1 });
+  const tmp = new THREE.Group(), zipMat = std('#9a9da6', .4, { metalness: .3 }), meshes = suit({ trunk, split: true, arm: .17, seat: .32, calf: .5, legs: [.86, .55, .33], shirt: black, pants: denim });
   const zip = (pts, r, mat) => meshes.push([setUV(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map(([x, y]) => new THREE.Vector3(x, y, frontZ(x, y) + .13))), 90, r, 6), () => [0, 0]), mat, 'torso']);
   zip(Array.from({ length: 16 }, (_, i) => [0, mix(-2.95, -7.85, i / 15)]), .05, std('#0c0c0f', .5)); zip(Array.from({ length: 16 }, (_, i) => [0, mix(-2.95, -7.85, i / 15)]), .045, zipMat); // 앞 지퍼
   for (const s of [-1, 1]) { const p = Array.from({ length: 6 }, (_, i) => [s * mix(.78, 1.0, i / 5), mix(-3.75, -4.95, i / 5)]); zip(p, .045, std('#0c0c0f', .5)); zip(p.slice(0, 2).map(([x, y], i) => [x, -3.75 - i * .16]), .05, silver); }
@@ -1036,10 +1141,12 @@ function setIdolSeat(on) {
   if(on&&!idolMainHair)idolMainHair=idolWig(H,false);
   showIdolWig(idolMainHair,on);
 }
-// 익명의 친구: 옷마다 몸을 따로 만들고 머리는 하나를 옮겨 쓴다
+// 허연구원님: 옷마다 몸을 따로 만들고 머리는 하나를 옮겨 쓴다
 const friendSets = {}, friendHair = {}; let friendHat = null;
+// 도련님, 우빈 평상복, 몽실토끼는 주인공만 입는다. 친구들은 평소 옷 그대로다
+const palLook = () => ['prince', 'daily', 'bunny'].includes(outfit) ? 'plain' : outfit;
 function dressFriend() {
-  if (!friend) return;
+  if (!friend) return; const outfit = palLook();
   const base = friendSets.plain ??= friend, H = base.head.children[0];
   let next = friendSets[outfit];
   if (!next) { next = friendSets[outfit] = { idol: () => buildIdol(true), fairy: () => buildFairy(true), mae: () => buildMaeMan(true), xmas: buildXmasFriend }[outfit](); next.root.scale.setScalar(TALL); next.leg *= TALL; Object.assign(next, { head: base.head, eyes: base.eyes, lids: base.lids }); }
@@ -1051,7 +1158,7 @@ function dressFriend() {
 }
 // 메짱의 길: 옷감을 바꾸고 날개·모자를 더한다
 function dressMae() {
-  if (!mae || mae.look === outfit) return; mae.look = outfit; const k = mae.kit ??= {}, S = THREE.DoubleSide;
+  const outfit = palLook(); if (!mae || mae.look === outfit) return; mae.look = outfit; const k = mae.kit ??= {}, S = THREE.DoubleSide;
   const mat = { plain: () => maeMats().knit, xmas: () => cloth('#ffffff', { map: nordic, side: S }), fairy: () => cloth('#ee6fae', { bumpScale: .15, roughness: .55, side: S }), idol: () => idolMats().pink, mae: () => cloth('#f7a3c6', { bumpScale: .5, side: S }) };
   const cloths = k[outfit] ??= mat[outfit](); for (const m of mae.cloths) m.material = cloths;
   if (outfit === 'fairy' && !mae.wings) { const { wings, flap } = makeWings(1); mae.flap = flap; mae.wings = wings; for (const w of wings) { w.position.set(w.position.x * .5, .5, -.62); mae.B.chest.add(w); } } mae.wings?.forEach(w => { w.visible = outfit === 'fairy'; });
@@ -1153,7 +1260,7 @@ function buildMaeMan(tall = false) { // 같은 옷을 주인공 몸에 맞춘다
 }
 function buildXmasFriend() { // 배까지 덮는 눈꽃 스웨터
   const knit = cloth('#ffffff', { map: nordic }), rib = cloth('#f3ece0', { side: THREE.DoubleSide, bumpScale: .4 }), fh = friendHands(rib), trunk = (x, y, z) => smin(core(x, y, z) - .26, ell(x, y, z, 0, -6.1, .18, 1.78, 1.95, 1.6), .6), tmp = new THREE.Group();
-  const a = buildStand({ meshes: suit({ trunk, split: true, arm: .17, seat: .32, calf: .5, legs: [.9, .53, .29], shirt: knit, pants: '#37373d' }), bulk: .45, shoes: '#1a1a1d', hands: fh.hands,
+  const a = buildStand({ meshes: suit({ trunk, split: true, arm: .17, seat: .32, calf: .5, legs: [.86, .55, .33], shirt: knit, pants: '#4a4c57' }), bulk: .45, shoes: '#1a1a1d', hands: fh.hands,
     neckwear: [sweep(160, 10, (u, v) => { const q = u * PI * 2, f = ((1 + cos(q)) / 2) ** 2, y = mix(mix(-2.5, -2.95, f), mix(-1.95, -2.4, f), v), k = mix(.8, .6, v) + .08 * sin(PI * v) + .008 * sin(q * 60); return [sin(q) * k, y, -.16 + cos(q) * k * 1.08 + .16 * f]; }, rib, tmp)] });
   a.grip = fh.grip; return a;
 }
@@ -1224,6 +1331,7 @@ const ARMS = {
   hip: [.85, -.55, -.25, -.5, -.82, .3], paw: [.4, -.85, .3, .1, .9, .4], cheek: [.3, -.75, .6, -.4, .9, .05], fold: [.25, -.85, .45, -.95, .12, .35], side: [.42, -.9, -.05, .62, -.75, .15], sky: [.8, .62, .12, -.68, .74, 0], ears: [.88, .3, .2, -.5, .86, -.05],
   salute: [.85, .12, .4, -.62, .72, .05], diag: [.7, .7, .1, .66, .74, .1], palm: [.35, -.88, .3, .72, .5, .35], cuff: [.12, -.75, .62, -.9, .12, .42], aim: [-.12, 0, 1, -.5, .06, .9], rest: [.3, -.88, .3, -.15, -.2, .95], prop: [.45, -.2, .85, -1, .04, .1],
   hold: [.1, -.86, .5, -.62, .3, .72], sip: [.16, -.68, .7, -.68, .5, .52],
+  veil: [.15, -.28, .95, -.9, .6, -.05], glee: [.08, -.87, .48, -.6, .77, .12],
   nib: [.44, -.42, .74, -.7, .67, .1],
   knee: [.42, -.85, .3, .25, -.6, .76], pray: [.08, -.88, .42, -.84, .45, .36], x: [.2, -.5, .8, -.75, .6, .25], rim: [.3, -.85, .45, -.15, -.12, 1], dip: [.4, -.72, .55, -.3, .05, .95], bite: [.62, -.42, .66, -.62, .62, .42], fan: [.5, -.6, .6, -.25, .95, .15],
 };
@@ -1251,6 +1359,23 @@ const BAD = [
 const keys = l => l.map(([at, l, r, o = {}]) => ({ at, slow: o.slow ?? .2, v: [...ARMS[l], ...ARMS[r], ...(o.c ?? [0, 0, 0]), ...(o.n ?? [0, 0, 0]), o.x ?? 0, o.y ?? 0, o.ry ?? 0, ...[o.L, o.R].flatMap(([b, w, f, k] = [.16, .14]) => [b, w, f ?? 0, k ?? 0])] }));
 /* 챌린지 춤: { keys 자세표, len 한 바퀴(초), from 시작, sit 양반다리 }. 자세표에는 y(뛰는 높이), ry(몸 돌리기), 다리 네 번째 값(1이면 무릎을 펴고 찬다)도 쓸 수 있다 */
 const DANCES = {
+  sulk: { len: 7, keys: keys([ // 삐지기: 팔짱 끼고 돌아서서 곁눈질하다가 흥! 하고 고개를 돌린다
+    [0, 'fold', 'fold', { ry: -.75, c: [.03, 0, 0], n: [.08, .35, .05] }], [1, 'fold', 'fold', { ry: -.75, c: [.08, 0, .03], n: [.14, .5, .08], slow: .5 }], [2.6, 'fold', 'fold', { ry: -.75, c: [.05, 0, .02], n: [.1, .62, .1], slow: .4 }],
+    [3.4, 'fold', 'fold', { ry: -.95, c: [-.06, -.1, 0], n: [-.16, -.35, -.06], slow: .22 }], [4.8, 'fold', 'fold', { ry: -.95, c: [-.04, -.1, 0], n: [-.12, -.3, -.04] }], [5.3, 'fold', 'fold', { ry: -.75, c: [.1, 0, .03], n: [.16, .3, .05], slow: .5 }], [6.2, 'fold', 'fold', { ry: -.75, c: [.04, 0, 0], n: [.1, .4, .06], slow: .5 }],
+  ]) },
+  sorry: { len: 1.6, keys: keys([[0, 'pray', 'pray', { c: [.12, 0, 0], n: [.1, 0, 0], L: [.1, .1], R: [.1, .1] }], [.8, 'pray', 'pray', { c: [.38, 0, 0], n: [.25, 0, 0], L: [.18, .1], R: [.18, .1], slow: .6 }], [1.6, 'pray', 'pray', { c: [.12, 0, 0], n: [.1, 0, 0], L: [.1, .1], R: [.1, .1], slow: .6 }]]) },
+  spicy: { len: 8, keys: keys([ // 매워요: 화면을 들여다보다 화들짝, 눈을 가리고, 손 사이로 살짝 보고, 다시 가린다
+    [0, 'down', 'down', { ry: .5, c: [.05, 0, 0], n: [0, .3, 0] }], [.9, 'down', 'chest', { ry: .55, c: [.3, 0, 0], n: [-.05, .3, .06], x: .4, L: [.2, .12], R: [.2, .12], slow: .6 }],
+    [1.5, 'wide', 'wide', { ry: .2, c: [-.2, 0, 0], n: [-.12, .3, 0], x: -.5, y: .7, L: [.1, .2], R: [.1, .2], slow: .16 }], [1.85, 'veil', 'veil', { ry: -.1, c: [.12, 0, 0], n: [.12, 0, 0], x: -.4, L: [.25, .12], R: [.25, .12], slow: .25 }],
+    [2.4, 'veil', 'veil', { ry: -.15, c: [.14, 0, .06], n: [.12, .18, .06], x: -.4, L: [.25, .12], R: [.25, .12] }], [2.9, 'veil', 'veil', { ry: -.05, c: [.14, 0, -.06], n: [.12, -.18, -.06], x: -.4, L: [.25, .12], R: [.25, .12] }], [3.4, 'veil', 'veil', { ry: -.1, c: [.14, 0, .04], n: [.12, .1, .05], x: -.4, L: [.25, .12], R: [.25, .12] }],
+    [4.2, 'cheek', 'veil', { ry: .3, c: [.1, 0, -.08], n: [.05, .32, -.12], x: 0, L: [.12, .12], R: [.12, .12], slow: .5 }], [5, 'cheek', 'veil', { ry: .35, c: [.14, 0, -.1], n: [.03, .36, -.14], x: .1, L: [.12, .12], R: [.12, .12] }],
+    [5.4, 'veil', 'veil', { ry: -.15, c: [.2, 0, .05], n: [.15, -.1, .05], x: -.4, L: [.3, .12], R: [.3, .12], slow: .2 }], [6, 'veil', 'veil', { ry: -.1, c: [.2, 0, -.05], n: [.15, .12, -.05], x: -.4, L: [.3, .12], R: [.3, .12] }],
+    [6.6, 'fan', 'chest', { ry: .05, c: [-.05, 0, .04], n: [-.15, .1, .05], slow: .35 }], [6.9, 'cheek', 'chest', { ry: .05, c: [-.05, 0, .02], n: [-.15, .1, 0] }], [7.2, 'fan', 'chest', { ry: .05, c: [-.05, 0, .04], n: [-.15, .1, .05] }], [7.6, 'down', 'down', { ry: .3, c: [0, 0, 0], n: [0, .2, 0], slow: .4 }],
+  ]) },
+  cake: { len: 3.8, sit: true, food: true, keys: keys([ // 한 입 먹고 두 볼을 감싸며 행복해한다
+    [0, 'rim', 'dip', { c: [.16, -.05, 0], n: [.25, -.1, 0], slow: .35 }], [.45, 'rim', 'dip', { c: [.18, -.05, 0], n: [.25, -.1, 0] }], [1.1, 'rim', 'bite', { c: [.06, 0, 0], n: [.05, 0, 0], slow: .5 }], [1.5, 'rim', 'bite', { c: [.04, 0, 0], n: [-.02, 0, 0] }],
+    [1.95, 'glee', 'glee', { c: [-.02, 0, .08], n: [-.1, 0, .16], slow: .3 }], [2.3, 'glee', 'glee', { c: [-.02, 0, -.08], n: [-.1, 0, -.16], slow: .3 }], [2.65, 'glee', 'glee', { c: [-.02, 0, .08], n: [-.1, 0, .16], slow: .3 }], [3, 'glee', 'glee', { c: [-.02, 0, -.08], n: [-.1, 0, -.16], slow: .3 }], [3.5, 'rim', 'rest', { c: [.1, 0, 0], n: [.15, -.05, 0], slow: .4 }],
+  ]) },
   bad: { from: BADCUT[0], len: BADCUT[1] - BADCUT[0], palm: true, keys: keys(BAD.filter(([at]) => at >= BADCUT[0] && at < BADCUT[1])) },
   neon: { len: 13, keys: keys([
     [0, 'head', 'head', { c: [-.05, 0, .14], n: [0, 0, .15], x: .3, L: [.3, .3], R: [.2, .3] }], [.4, 'belly', 'chest', { c: [.2, -.35, -.12], n: [.15, -.4, -.1], x: -.3, L: [.35, .45], R: [.35, .45] }], [.9, 'belly', 'belly', { c: [0, .1, .1], x: .3, L: [.25, .45], R: [.45, .4] }], [1.35, 'belly', 'belly', { c: [0, -.1, -.1], x: -.3, L: [.45, .4], R: [.25, .45] }],
@@ -1334,6 +1459,12 @@ const DANCES = {
     [2.8, 'rim', 'dip', { c: [.18, 0, .02], n: [.28, -.1, 0], slow: .4 }], [3.25, 'rim', 'dip', { c: [.22, 0, -.02], n: [.3, -.1, 0] }], [3.9, 'rim', 'bite', { c: [.14, 0, 0], n: [.08, 0, 0], slow: .5 }], [4.4, 'cheek', 'rest', { c: [.02, 0, .06], n: [-.06, .1, .15], slow: .35 }], [4.8, 'cheek', 'rest', { c: [.02, 0, -.04], n: [.02, .1, .05] }], [5.15, 'cheek', 'rest', { c: [.02, 0, .06], n: [-.06, .1, .15] }],
     [5.6, 'rim', 'dip', { c: [.18, 0, .02], n: [.28, .1, 0], slow: .4 }], [6.05, 'rim', 'dip', { c: [.22, 0, -.02], n: [.3, .1, 0] }], [6.7, 'rim', 'bite', { c: [.14, 0, 0], n: [.08, 0, 0], slow: .5 }], [7.2, 'rim', 'rest', { c: [-.04, 0, 0], n: [-.15, 0, 0], slow: .35 }], [7.6, 'rim', 'rest', { c: [.02, 0, .05], n: [.05, 0, .1] }], [7.95, 'rim', 'rest', { c: [.02, 0, -.05], n: [.05, 0, -.1] }],
   ]) },
+  mochi: { len: 3.8, sit: true, food: true, keys: keys([ // 베어 물고 쭉 당겨 늘인 뒤 남은 것을 마저 먹는다
+    [0, 'rim', 'dip', { c: [.16, -.05, 0], n: [.25, -.1, 0], slow: .4 }], [.45, 'rim', 'dip', { c: [.18, -.05, 0], n: [.25, -.1, 0] }], [1.1, 'rim', 'mouth', { c: [.04, 0, 0], n: [.05, 0, 0], slow: .5 }], [1.4, 'rim', 'mouth', { c: [.04, 0, 0], n: [.05, 0, 0] }], [2.1, 'rim', 'bite', { c: [-.06, 0, 0], n: [-.16, 0, 0], slow: .6 }], [2.4, 'rim', 'bite', { c: [-.04, 0, .03], n: [-.1, 0, .06] }], [2.9, 'rim', 'mouth', { c: [.04, 0, -.03], n: [.04, 0, -.04], slow: .35 }], [3.35, 'rim', 'mouth', { c: [.02, 0, .03], n: [-.03, 0, .06] }],
+  ]) },
+  maca: { len: 2.8, sit: true, food: true, keys: keys([ // 한 알씩 쏙 넣고 볼을 감싼다
+    [0, 'rim', 'dip', { c: [.16, -.05, 0], n: [.25, .1, 0], slow: .4 }], [.45, 'rim', 'dip', { c: [.18, -.05, 0], n: [.25, .1, 0] }], [1, 'rim', 'mouth', { c: [.02, 0, 0], n: [-.02, 0, 0], slow: .45 }], [1.25, 'rim', 'mouth', { c: [.02, 0, 0], n: [-.02, 0, 0] }], [1.65, 'glee', 'glee', { c: [-.02, 0, .07], n: [-.08, 0, .15], slow: .3 }], [2.05, 'glee', 'glee', { c: [-.02, 0, -.07], n: [-.08, 0, -.15], slow: .3 }], [2.4, 'glee', 'glee', { c: [-.02, 0, .05], n: [-.08, 0, .1], slow: .25 }],
+  ]) },
   stick: { len: 4.2, sit: true, food: true, keys: keys([ // 끝에서부터 오독오독 갉아 먹는다. 손이 입에 가까워질수록 과자가 짧아진다
     [0, 'rim', 'dip', { c: [.16, -.05, 0], n: [.25, -.1, 0], slow: .4 }], [.45, 'rim', 'dip', { c: [.18, -.05, 0], n: [.25, -.1, 0] }], [1.1, 'rim', 'rest', { c: [.02, 0, .04], n: [0, 0, .06], slow: .5 }], [1.5, 'rim', 'bite', { c: [.04, 0, 0], n: [.03, 0, 0], slow: .35 }], [2, 'rim', 'bite', { c: [.04, 0, .03], n: [-.02, 0, .08] }], [2.4, 'rim', 'nib', { c: [.04, 0, -.03], n: [.05, 0, -.05] }], [2.8, 'rim', 'nib', { c: [.04, 0, .03], n: [-.02, 0, .08] }], [3.2, 'rim', 'mouth', { c: [.04, 0, -.03], n: [.05, 0, -.05] }], [3.65, 'rim', 'rest', { c: [-.02, 0, .05], n: [-.08, 0, .12], slow: .25 }], [3.95, 'rim', 'rest', { c: [0, 0, -.04], n: [0, 0, -.1] }],
   ]) },
@@ -1344,6 +1475,7 @@ const DANCES = {
   ]) },
 };
 
+DANCES.ray = DANCES.lunch; // 가오리찜도 젓가락으로 먹는다
 // 위쪽 뼈와 아래쪽 뼈가 향할 방향(바깥, 위, 앞)을 관절 각도로 바꾼다
 const aim = (x, y, z) => { const l = hypot(x, y, z) || 1; return [atan2(-z, -y), 0, Math.asin(clamp(x / l, -1, 1))]; };
 const limb = ([x, y, z, fx, fy, fz]) => { const A = aim(x, y, z), cx = cos(A[0]), sx = sin(A[0]), cz = cos(A[2]), sz = sin(A[2]), Y = fy * cx + fz * sx, Z = fz * cx - fy * sx; return [A, aim(fx * cz + Y * sz, Y * cz - fx * sz, Z)]; };
@@ -1422,6 +1554,29 @@ function pose(kind, t) {
     p.bend = .04; p.chest = [-.04, clamp(x * .03, -.15, .15), 0]; p.neck = [clamp(-atan2(y, hypot(x, z)) * .8, -.5, .35), clamp(atan2(x, z) * .7, -.75, .75), 0];
     for (const n of ['L', 'R']) { p['leg' + n] = [-.04, 0, (n === 'L' ? 1 : -1) * .1]; p['knee' + n] = [.08, 0, 0]; p['foot' + n] = [-.04, 0, 0]; }
   }
+  if (kind === 'wind') { // 바람불기: 버티다가 발이 떠서 깃발처럼 옆으로 날린다. 손이 붙는 자리는 holdOn 이 맞춘다
+    const k = ss(.9, 2.2, t), f = n => sin(t * 6.5 - n), v = [.45, .1, .45, .2, .5 + .3 * f(0), .6].map((x, i) => mix(x, [-.2, 1, .22, -.62, 1, .05][i], k));
+    p.tilt = [0, -.12 * k, mix(.16 * ss(0, .6, t), 1.62 + .12 * sin(t * 1.9), k)]; p.x = 8 * k; p.y = 9 * k;
+    for (const n of ['L', 'R']) [p['arm' + n], p['elbow' + n]] = limb(v);
+    p.chest = [.05 * f(0) * k, 0, .07 * f(1) * k]; p.neck = [-.12 * k, 0, (-.2 + .08 * f(2)) * k];
+    for (const [n, s] of [['L', 1], ['R', -1]]) { p['leg' + n] = [(-.1 + .3 * s * f(2)) * k, 0, s * .12]; p['knee' + n] = [(.35 + .25 * s * f(3)) * k, 0, 0]; p['foot' + n] = [.5 * k, 0, 0]; }
+  }
+  if (kind === 'hold') { // 날아가는 사람을 두 손으로 잡고 뒤로 버틴다. 조금씩 끌려갔다가 다시 당긴다
+    const k = ss(1.1, 2, t), pull = sin(t * 1.9) * k, sh = .02 * sin(t * 23) * k, turn = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, .95 * k, 0));
+    p.q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, (.27 - .07 * pull) * k + sh)).multiply(turn); p.x = .5 * pull;
+    for (const n of ['L', 'R']) [p['arm' + n], p['elbow' + n]] = limb([.3, -.9, .2, .1, -.9, .4].map((x, i) => mix(x, [-.12, .02 + .05 * pull, 1, -.52, .16, 1][i], k)));
+    p.chest = [.08 * k, 0, sh]; p.neck = [-.05 * k, -.5 * k, .1 * sin(t * 8) * k];
+    Object.assign(p, { legL: [-.27 * k, 0, .12 * k], kneeL: [.05 * k, 0, 0], footL: [.42 * k, 0, 0], legR: [-.45 * k, 0, -.14 * k], kneeR: [.78 * k, 0, 0], footR: [-.08 * k, 0, 0] });
+  }
+  if (kind === 'fan') { // 두 손으로 큰 부채 자루를 잡고 도련님 쪽으로 살랑살랑
+    const q = sin(t * 3.2); for (const [n, e] of [['L', .15], ['R', -.1]]) [p['arm' + n], p['elbow' + n]] = limb([-.18, -.8, .55, -.8, .2 + e + .06 * q, .7]);
+    p.chest = [.05, .06 * q, .03 * q]; p.neck = [.08, 0, .04 * q]; p.bend = .06 + .04 * q;
+  }
+  if (kind === 'brace') { // 나머지 친구들: 바람 쪽으로 몸을 기울이고 팔로 얼굴을 가린다
+    const k = ss(.3, 1, t); p.tilt = [0, -.25 * k, (.17 + .04 * sin(t * 2.3)) * k];
+    for (const n of ['L', 'R']) [p['arm' + n], p['elbow' + n]] = limb((n === 'R' ? [.35, .1, .8, -.45, .85, .25] : [.35, -.9, .1, .1, -.8, .5]).map((x, i) => mix([.2, -1, .1, .1, -1, .2][i], x, k)));
+    p.neck = [.12 * k, .15 * k, 0]; for (const [n, s] of [['L', 1], ['R', -1]]) { p['leg' + n] = [-.12 * k, 0, s * .2 * k]; p['knee' + n] = [.24 * k, 0, 0]; p['foot' + n] = [-.12 * k, 0, 0]; }
+  }
   if (DANCES[kind]) tablePose(p, t, DANCES[kind]);
   if (kind === 'fly') Object.assign(p, { legL: [-.55, 0, 0], kneeL: [1.15, 0, 0], footL: [.55, 0, 0], legR: [-.12, 0, 0], kneeR: [.95, 0, 0], footR: [.6, 0, 0] });
   return p;
@@ -1459,6 +1614,40 @@ function flyBalloons(t) {
   balloons.seeds.forEach(([x, z, wait, v, ph, back], i) => { const q = (t - wait) % 12, y = FLOOR - 1 + max(q, 0) * v, X = back ? x : (x < 0 ? -1 : 1) * (8 + abs(x) * .4); balloons.setMatrixAt(i, t < wait || y > 20 ? m.makeScale(0, 0, 0) : m.makeTranslation(X + .5 * sin(t * 1.3 + ph), y, z)); });
   balloons.instanceMatrix.needsUpdate = true;
 }
+/* 바람불기: 두 사람의 손을 붙이고, 종이와 바람 줄기를 날린다 */
+const fists = a => { a.root.updateMatrixWorld(true); const at = n => [a.B[n]].flat()[0].getWorldPosition(new THREE.Vector3()), tip = n => { const w = at('wrist' + n); return w.add(w.clone().sub(at('elbow' + n)).normalize().multiplyScalar(.8)); }; return tip('L').add(tip('R')).multiplyScalar(.5); };
+/* 부채: 자루는 두 손 사이, 부채 끝은 도련님 머리 쪽으로 */
+let fans = null;
+function fanning(t, on) {
+  if (fans) for (const g of fans) g.visible = false; if (!on) return; fans ??= [];
+  [mikuOn && miku, friendOn && friend, maeOn && mae].filter(Boolean).forEach((a, i) => {
+    const g = fans[i] ??= (() => { const g = new THREE.Group(), pole = piece(new THREE.CylinderGeometry(.09, .09, 6.2, 14).translate(0, 1.3, 0), gold); scene.add(g); g.add(pole); put(g, piece(new THREE.SphereGeometry(.34, 20, 14), gold), 0, 4.4, 0);
+      for (const [n, len, c, z] of [[11, 3, '#ffb3d4', 0], [9, 2.2, '#fff3f8', .1], [7, 1.3, '#ff7fb6', .18]]) for (let j = 0; j < n; j++) { const q = (j / (n - 1) - .5) * 2.7, m = piece(new THREE.SphereGeometry(1, 20, 14).scale(len * .17, len / 2, .06), food('plume' + c, c, .85)); put(g, m, sin(q) * len * .56, 4.4 + cos(q) * len * .56, z, 0, 0, -q); } return g; })();
+    g.visible = true; g.position.copy(fists(a)); const s = Math.sign(man.at[0] - a.at[0]), k = a === mae ? .8 : 1; g.scale.setScalar(k); g.rotation.set(a === mae ? .15 : -.6, 0, -s * ((a === mae ? .85 : .3) + .2 * sin(t * 3.2 + i))); // 부채가 얼굴 앞을 가리지 않게 머리 뒤로 넘긴다
+  });
+}
+/* 매워요: 옆에 세운 모니터. 놀라는 순간 모자이크와 19 표시로 바뀐다 */
+let nsfw = null;
+function peek(t, on) {
+  if (nsfw) nsfw.visible = on; skinMat.color.copy(plainSkin); if (!on) return; const c = t % 8;
+  if (!nsfw) { nsfw = mon.clone(); nsfw.scale.setScalar(1.15); scene.add(nsfw); const m = nsfw.children.find(o => o.material.map === screen); nsfw.pane = m.material = m.material.clone(); m.position.z = .13;
+    nsfw.shot = canvasTex(1024, 600, (c, w, h) => { const C = ['#7d6f8f', '#b48aa0', '#d8a9a4', '#94a3b8', '#5f6b85', '#e3c7b8', '#8a5f78']; for (let y = 0; y < 10; y++) for (let x = 0; x < 17; x++) { c.fillStyle = C[rnd() * 7 | 0]; c.fillRect(x * 61, y * 60, 62, 61); }
+      c.fillStyle = '#fff'; c.beginPath(); c.arc(w / 2, h / 2, 205, 0, 7); c.fill(); c.lineWidth = 40; c.strokeStyle = '#e01b2f'; c.beginPath(); c.arc(w / 2, h / 2, 180, 0, 7); c.stroke(); c.fillStyle = '#17181a'; c.font = '900 210px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('19', w / 2 - 6, h / 2 + 10); });
+    const top = add(new RoundedBoxGeometry(4.6, .25, 2.6, 4, .08), std('#d3c6b2', .6), nsfw, [0, -.12, 0]); for (const x of [-1.9, 1.9]) add(new RoundedBoxGeometry(.3, 6.5, 1.8, 3, .08), std('#e4e4e2', .4), nsfw, [x, -3.4, 0]); }
+  nsfw.position.set(man.at[0] + 7.2, FLOOR + 7.6, STAGE + 1.2); nsfw.rotation.set(0, -.62, 0); nsfw.pane.map = c > 1.35 && c < 7.7 ? nsfw.shot : screen;
+  skinMat.color.lerp(HOT, .42 * ss(1.3, 2.2, c) * (1 - ss(7.3, 8, c)));
+}
+const plainSkin = skinMat.color.clone();
+let gust = null;
+function blow(t, on) {
+  if (gust) gust.visible = on; if (!on) return;
+  if (friendOn) man.root.position.addScaledVector(fists(friend).sub(fists(man)), ss(1.7, 2.3, t));
+  if (!gust) { gust = new THREE.Group(); scene.add(gust); const line = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: .5, depthWrite: false });
+    for (let i = 0; i < 60; i++) { const paper = i < 26, m = new THREE.Mesh(paper ? new THREE.PlaneGeometry(1.5, 2.1, 4, 1) : new THREE.CylinderGeometry(.035, .035, 3 + rnd() * 5, 5).rotateZ(PI / 2), paper ? std('#fbfaf5', .9, { side: THREE.DoubleSide }) : line);
+      if (paper) { const p = m.geometry.attributes.position; for (let j = 0; j < p.count; j++) p.setZ(j, .35 * p.getX(j) ** 2); m.geometry.computeVertexNormals(); m.castShadow = true; }
+      m.seed = [rnd() * 80, mix(FLOOR + 1, 9, rnd()), STAGE + (rnd() < .8 ? -4 - rnd() * 8 : 4 + rnd() * 3), paper ? 15 + rnd() * 9 : 38 + rnd() * 16, rnd() * 6]; gust.add(m); } }
+  for (const m of gust.children) { const [x, y, z, v, q] = m.seed; m.position.set((x + v * t) % 80 - 40, y + (m.castShadow ? 1.3 * sin(t * 2 + q) : 0), z); m.scale.setScalar(ss(0, 1, t)); if (m.castShadow) m.rotation.set(t * 3 + q, t * 2.2, q + t); }
+}
 /* 드론: 사람마다 한 대. 얼굴 높이를 0으로 본 비행 길 [x, 높이, 앞] — 바닥에서 떠올라 8자를 그린다 */
 const dronePath = t => { const k = ss(.6, 3, t), q = max(t - 2, 0); return [3.4 * sin(q * .9) * k, mix(-14.5, 3.6 + .9 * sin(q * 1.3), k), 5.5 + 2.4 * sin(q * 1.8) * k]; };
 let drones = null;
@@ -1482,7 +1671,7 @@ function flyDrones(t, on) {
   });
 }
 /* 먹이주기: 마라탕. 밥상과 그릇은 앉은 사람 수만큼 놓고, 젓가락·면·땀은 손과 얼굴 위치를 따라간다 */
-const BITES = { frappe: 5.6, eat: 2.8, lunch: 2.8, stick: 4.2 }, TOP = FLOOR + 2.7, BOWL = 4.3, LIFT = 1.9; // 한 입 걸리는 시간, 상 높이, 사람과 그릇 사이
+const BITES = { ray: 2.8, mochi: 3.8, maca: 2.8, cake: 3.8, frappe: 5.6, eat: 2.8, lunch: 2.8, stick: 4.2 }, TOP = FLOOR + 2.7, BOWL = 4.3, LIFT = 1.9; // 한 입 걸리는 시간, 상 높이, 사람과 그릇 사이
 let meal = null; const HOT = new THREE.Color('#ff8f78');
 const broth = () => canvasTex(512, 512, (c, w) => {
   c.fillStyle = '#b3230f'; c.fillRect(0, 0, w, w); const at = (n, f) => { for (let i = 0; i < n; i++) { c.save(); c.translate(rnd() * w, rnd() * w); c.rotate(rnd() * 7); f(i); c.restore(); } }, oval = (C, a, b) => { c.fillStyle = C; c.beginPath(); c.ellipse(0, 0, a, b, 0, 0, 7); c.fill(); };
@@ -1507,6 +1696,39 @@ function buildLunch() {
   for (const [C, n] of [['#f3f2dc', 60], ['#8a4a86', 14], ['#ee8a3a', 14]]) scatter(n, new THREE.BoxGeometry(.03, .03, .5), food(C, C, .6), -1.5, .28, 1.03, .5, .45, .22); for (let i = 0; i < 3; i++) put(g, piece(new THREE.SphereGeometry(.13, 12, 8).scale(1.7, .35, .6), food('sauce', '#f09a86', .25)), -1.62 + i * .13, .54, .9 + i * .13);
   return g;
 }
+const strew = (g, n, geo, mat, at) => { const m = new THREE.InstancedMesh(geo, mat, n), o = new THREE.Object3D(); m.castShadow = m.receiveShadow = true; for (let i = 0; i < n; i++) { at(o, i); o.updateMatrix(); m.setMatrixAt(i, o.matrix); } g.add(m); };
+// 가오리찜: 날개를 펼친 가오리에 빨간 양념, 콩나물과 미나리와 홍고추
+const rayTop = (x, z) => { const q = (abs(x) / 1.5) ** 1.35 + (abs(z + .05 * abs(x)) / .92) ** 1.5; return .36 * max(1 - q, 0) ** .6 + .16 * exp(-((x / .3) ** 2) - (z / .6) ** 2) + .022 * sin(atan2(z - .75, abs(x) + .1) * 26) * ss(.25, .6, abs(x)) * ss(1, .7, q); };
+function buildRay() {
+  const g = new THREE.Group(); put(g, piece(new THREE.LatheGeometry([[0, .07], [1.45, .07], [1.75, .22], [1.8, .26], [1.4, 0], [0, 0]].map(a => new THREE.Vector2(...a)), 56).scale(1.08, 1, .78), F.stone ??= std('#e9e4da', .3, { side: THREE.DoubleSide })), 0, 0, 0);
+  F.rayGeo ??= setUV(mesh((x, y, z) => min(smax((y - rayTop(x, z)) * .55, -y - .02, .03), cap(x, y, z, 0, .1, .7, .5, .1, 1.05, .08, .03)), [-1.7, -.1, -1.2], [1.7, .7, 1.25], .04), (x, y, z) => [x / 3.4 + .5, z / 2.5 + .5]);
+  F.rayMat ??= new THREE.MeshPhysicalMaterial({ roughness: .3, clearcoat: .7, clearcoatRoughness: .25, map: canvasTex(1024, 768, (c, w, h) => { c.fillStyle = '#d9a57c'; c.fillRect(0, 0, w, h); const dab = (C, n, a, b, A) => { c.fillStyle = C; for (let i = 0; i < n; i++) { c.globalAlpha = A; c.beginPath(); c.ellipse(rnd() * w, rnd() * h, a * (.4 + rnd()), b * (.4 + rnd()), rnd() * 7, 0, 7); c.fill(); } c.globalAlpha = 1; }; dab('#b8321a', 90, 95, 45, .55); dab('#8e1d0e', 60, 50, 22, .4); dab('#e0602c', 50, 34, 14, .5); dab('#5a1208', 260, 5, 4, .8); dab('#f6e6bd', 170, 7, 4, 1); }) });
+  put(g, piece(F.rayGeo, F.rayMat), 0, .1, .1); const lay = (o, r0 = 1.1) => { const x = (rnd() - .5) * 2 * r0, z = (rnd() - .5) * 1.1; o.position.set(x, .14 + rayTop(x, z - .1) + rnd() * .05, z); o.rotation.set((rnd() - .5) * .5, rnd() * 6, (rnd() - .5) * .5); };
+  strew(g, 46, new THREE.TorusGeometry(.26, .026, 6, 12, 2), food('sprout', '#f4ead0', .45), o => lay(o)); strew(g, 26, new THREE.SphereGeometry(.05, 8, 6).scale(1.5, 1, 1), food('bean', '#e8c04a', .45), o => lay(o)); strew(g, 20, new THREE.CylinderGeometry(.03, .03, .6, 6).rotateX(PI / 2), food('minari', '#4e8b34', .5), o => lay(o, .9)); strew(g, 14, new THREE.TorusGeometry(.085, .03, 6, 14).rotateX(PI / 2), food('chili', '#d8230f', .25), o => lay(o));
+  return g;
+}
+const rayBit = () => { const g = new THREE.Group(); put(g, piece(crumb(new RoundedBoxGeometry(.5, .2, .36, 4, .08), .12), food('flesh', '#f3e3cc', .5)), 0, 0, 0); put(g, piece(crumb(new RoundedBoxGeometry(.53, .1, .39, 4, .04), .12), food('glaze', '#b3260f', .2)), 0, .08, 0); return g; };
+// 앞면에 글씨가 있는 상자
+const packBox = (w, h, d, color, draw) => { const m = std(color, .55), W = 1024, map = canvasTex(W, Math.round(W * h / w), draw); return piece(new THREE.BoxGeometry(w, h, d), [m, m, m, m, std('#fff', .55, { map }), m]); };
+// 육구방앗간 찹쌀떡: 쌀가루를 묻힌 떡과 팥소가 보이는 반쪽
+const mochiBall = () => { F.mochiGeo ??= mesh((x, y, z) => smax(ell(x, y, z, 0, .02, 0, .44, .34, .42), -.24 - y, .12) - .02 * noise(x * 5, y * 5, z * 5), [-.6, -.4, -.6], [.6, .5, .6], .03); return piece(F.mochiGeo, food('mochi', '#fdfaf4', .95)); };
+function buildMochi() {
+  const g = new THREE.Group(), kraft = food('kraft', '#c79a63', .85);
+  put(g, packBox(3.3, .62, .08, '#c79a63', (c, w, h) => { c.fillStyle = '#c79a63'; c.fillRect(0, 0, w, h); c.fillStyle = '#fff8ea'; c.beginPath(); c.roundRect(36, 24, w - 72, h - 48, 26); c.fill(); c.fillStyle = '#7b2a1c'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = '900 92px "Apple SD Gothic Neo","Malgun Gothic",sans-serif'; c.fillText('육구방앗간 찹쌀떡', w / 2, h / 2 + 5); }), 0, .32, .98);
+  put(g, piece(new THREE.BoxGeometry(3.3, .5, .08), kraft), 0, .26, -.78); for (const s of [-1, 1]) put(g, piece(new THREE.BoxGeometry(.08, .55, 1.8), kraft), s * 1.61, .28, .1); put(g, piece(new THREE.BoxGeometry(3.3, .06, 1.8), food('napkin', '#fbf7ee', .9)), 0, .05, .1);
+  for (let i = 0; i < 6; i++) put(g, mochiBall(), -1.05 + (i % 3) * 1.05, .42, i < 3 ? -.33 : .5, 0, i * 1.7, 0); for (const [x, z] of [[-.5, .08], [.55, .1]]) put(g, mochiBall(), x, .76, z, .1, x * 5, .06);
+  const cut = put(g, mochiBall(), 1.2, .84, .3, PI / 2 - .5, 0, 0); cut.scale.set(1, .6, 1); put(g, piece(crumb(new THREE.SphereGeometry(.31, 22, 14).scale(1, 1, .35), .06), food('redbean', '#4b1a18', .6)), 1.2, .94, .45, -.5); return g;
+}
+// 마카다미아 초콜릿: 파란 상자와 접시에 담긴 알
+const macaBall = () => piece(F.macaGeo ??= crumb(new THREE.SphereGeometry(.24, 26, 18).scale(1.08, .95, 1), .05), F.macaMat ??= new THREE.MeshPhysicalMaterial({ color: '#4a2413', roughness: .3, clearcoat: .6, clearcoatRoughness: .3 }));
+function buildMaca() {
+  const g = new THREE.Group();
+  put(g, packBox(1.9, 1.45, .45, '#1767b5', (c, w, h) => { const q = c.createLinearGradient(0, 0, w, h); q.addColorStop(0, '#2b8ddb'); q.addColorStop(1, '#0f549c'); c.fillStyle = q; c.fillRect(0, 0, w, h); c.fillStyle = '#0c3566'; c.fillRect(70, 110, w - 140, 330); c.strokeStyle = '#d9b65c'; c.lineWidth = 9; c.strokeRect(88, 128, w - 176, 294); c.textAlign = 'center'; c.fillStyle = '#fff'; c.font = '900 158px "Apple SD Gothic Neo","Malgun Gothic",sans-serif'; c.fillText('마카다미아', w / 2, 290); c.fillStyle = '#f3dfa8'; c.font = '800 84px "Apple SD Gothic Neo","Malgun Gothic",sans-serif'; c.fillText('밀크 초콜릿', w / 2, 392);
+    for (const [x, y] of [[300, 610], [520, 580], [735, 615]]) { c.fillStyle = '#4a2413'; c.beginPath(); c.arc(x, y, 92, 0, 7); c.fill(); c.fillStyle = '#ffffff50'; c.beginPath(); c.ellipse(x - 30, y - 36, 26, 15, -.6, 0, 7); c.fill(); } c.fillStyle = '#f7ebcb'; c.beginPath(); c.arc(735, 615, 62, 0, 7); c.fill(); }), 1.15, .73, -.35, 0, -.18, 0);
+  put(g, piece(new THREE.LatheGeometry([[0, .06], [.95, .06], [1.2, .2], [1.24, .23], [.95, 0], [0, 0]].map(a => new THREE.Vector2(...a)), 48), F.dish ??= std('#f4f1ea', .25, { side: THREE.DoubleSide })), -.65, 0, .45);
+  for (let i = 0; i < 12; i++) { const n = i < 8 ? i : i - 8, a = n * (i < 8 ? .785 : 1.571), q = i < 8 ? .66 : .3; put(g, macaBall(), -.65 + cos(a) * q, i < 8 ? .3 : .58, .45 + sin(a) * q, i, i * 2, 0); } put(g, macaBall(), -.65, .92, .45);
+  const half = put(g, macaBall(), .75, .22, .95, 0, 0, 0); half.scale.z = .5; put(g, piece(new THREE.SphereGeometry(.17, 20, 14).scale(1, 1, .3), food('nut', '#f7ebcb', .5)), .75, .22, 1.06); return g;
+}
 // 누드 빼빼로: 과자가 겉에 있고 초콜릿이 속에 든 막대. 길이 1, 위 끝이 원점
 const nude = () => { const g = new THREE.Group(), tube = new THREE.LatheGeometry([[.05, 0], [.085, -.004], [.095, -.02], [.095, -.98], [.085, -.996], [.05, -1]].map(a => new THREE.Vector2(...a)), 16), core = new THREE.CylinderGeometry(.056, .056, 1.004, 14).translate(0, -.5, 0); tube.computeVertexNormals(); put(g, piece(tube, Object.assign(food('cookie', '#d99a4e', .7), { side: THREE.DoubleSide })), 0, 0, 0); put(g, piece(core, food('choco', '#3a1a0e', .35)), 0, 0, 0); return g; };
 function buildSticks() {
@@ -1528,6 +1750,18 @@ function buildFrappe() {
   put(side2, piece(new RoundedBoxGeometry(2, .05, 1.7, 2, .02), food('napkin', '#fbf7ee', .9)), 0, .03, .4); for (const [x, z] of [[-.3, .3], [.35, .55], [.05, .05]]) { put(side2, piece(new THREE.SphereGeometry(.24, 22, 16).scale(1, .92, 1), food('cherry', '#8d0b1c', .12)), x, .27, z); put(side2, piece(new THREE.CylinderGeometry(.018, .018, .75, 6).translate(0, .37, 0), food('stem2', '#5c7a34')), x, .46, z, .2, 0, -x * .8); }
   return { cup, fill, straw, table: side2 };
 }
+// 바스크 치즈케이크: 까맣게 탄 윗면, 크림색 속살, 유산지. 원점은 상 위
+const cakeSide = () => F.cakeSide ??= std('#fff', .6, { map: canvasTex(64, 256, (c, w, h) => { const g = c.createLinearGradient(0, 0, 0, h); [[0, '#2e1509'], [.07, '#6d3513'], [.16, '#cf8a3a'], [.3, '#f3d48c'], [.6, '#fbe9b8'], [.92, '#f2cf86'], [1, '#c98a41']].forEach(q => g.addColorStop(...q)); c.fillStyle = g; c.fillRect(0, 0, w, h); }) });
+function wedge(R, h, ang) { const g = new THREE.Group(), N = 24, rim = i => (i / N - .5) * ang, p = [], uv = [], quad = (a, b) => { for (const [q, y] of [[a, 0], [b, 0], [b, h], [a, 0], [b, h], [a, h]]) { p.push(q[0], y, q[1]); uv.push(.5, y / h); } }, at = i => [sin(rim(i)) * R, -cos(rim(i)) * R]; quad([0, 0], at(0)); for (let i = 0; i < N; i++) quad(at(i), at(i + 1)); quad(at(N), [0, 0]);
+  const b = new THREE.BufferGeometry(); b.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); b.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); b.computeVertexNormals(); const m = piece(b, cakeSide().clone()); m.material.side = THREE.DoubleSide; g.add(m);
+  const top = new THREE.Shape(); top.moveTo(0, 0); for (let i = 0; i <= N; i++) top.lineTo(at(i)[0], -at(i)[1]); g.add(put(g, piece(new THREE.ExtrudeGeometry(top, { depth: .03, bevelSize: .04, bevelThickness: .04, bevelSegments: 3 }).rotateX(-PI / 2), food('burnt', '#4a2310', .38)), 0, h, 0)); return g; }
+function buildCake() {
+  const g = new THREE.Group(); put(g, piece(new THREE.LatheGeometry([[0, .06], [1.35, .06], [1.75, .2], [1.8, .24], [1.35, 0], [0, 0]].map(a => new THREE.Vector2(...a)), 56), F.plate ??= std('#ffd3e4', .2, { side: THREE.DoubleSide })), 0, 0, 0);
+  put(g, piece(new THREE.CircleGeometry(1.25, 9).rotateX(-PI / 2), F.wax ??= std('#d9b98a', .9, { side: THREE.DoubleSide })), 0, .1, 0); put(g, wedge(2.1, 1.05, .82), -.35, .12, .95, 0, -.5, 0); // 조각 케이크
+  put(g, piece(crumb(new THREE.SphereGeometry(.3, 20, 14).scale(1, .75, 1), .1), food('cream', '#fff8f1', .6)), .95, .3, .35); put(g, piece(new THREE.SphereGeometry(.16, 18, 14).scale(1, 1.15, 1), food('berry', '#d3203c', .25)), .95, .58, .35); return g;
+}
+const heartTex = () => F.heart ??= canvasTex(128, 128, c => { c.translate(64, 70); c.fillStyle = '#ff4f8f'; c.beginPath(); c.moveTo(0, 44); c.bezierCurveTo(-70, -6, -44, -58, 0, -26); c.bezierCurveTo(44, -58, 70, -6, 0, 44); c.fill(); c.fillStyle = '#ffffffb0'; c.beginPath(); c.ellipse(-22, -22, 9, 6, -.6, 0, 7); c.fill(); });
+function buildFork() { const g = new THREE.Group(); g.add(piece(new THREE.CylinderGeometry(.05, .07, 1.9, 10).translate(0, -.75, 0), gold)); g.add(put(g, piece(new RoundedBoxGeometry(.34, .3, .06, 2, .03), gold), 0, -1.8, 0)); for (const x of [-.13, 0, .13]) put(g, piece(new THREE.CylinderGeometry(.028, .02, .5, 6), gold), x, -2.15, 0); return g; } // 끝은 y = -2.4
 function buildMeal() {
   const root = new THREE.Group(), wood = std('#8a5a36', .5), top = add(new RoundedBoxGeometry(1, .3, 5.4, 4, .1), wood, root, [0, TOP - .15, STAGE + BOWL + .6]), legs = [0, 1, 2, 3].map(() => add(new THREE.CylinderGeometry(.24, .18, 2.4, 14), wood, root)); scene.add(root);
   const mist = new THREE.SpriteMaterial({ map: canvasTex(64, 64, (c, w) => { const g = c.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, '#fff'); g.addColorStop(1, '#fff0'); c.fillStyle = g; c.fillRect(0, 0, w, w); }), transparent: true, opacity: .2, depthWrite: false });
@@ -1537,10 +1771,10 @@ function buildMeal() {
   const seat = () => {
     const g = new THREE.Group(); root.add(g); const bowl = new THREE.Group(); g.add(bowl); add(bowlGeo, china, bowl); const s = add(new THREE.CircleGeometry(1.52, 40), soup, bowl, [0, .98, 0]); s.rotation.x = -PI / 2; add(new THREE.TorusGeometry(1.64, .05, 8, 48).rotateX(PI / 2), red, bowl, [0, 1.15, 0]);
     for (let i = 0; i < 15; i++) { const a = i * 2.4, q = .35 + .95 * sqrt(i / 15), m = add(i % 4 === 0 ? new THREE.TorusGeometry(.2, .08, 8, 16) : i % 4 === 1 ? new THREE.SphereGeometry(.22, 14, 10) : new RoundedBoxGeometry(.5, .06, .26, 2, .03), [meat, fish, green, red][i % 4], bowl, [cos(a) * q, 1.03, sin(a) * q]); m.rotation.set(rnd() * .5 - .25, a, rnd() * .5); if (i % 4 === 0) m.rotation.x += PI / 2; }
-    const food = { eat: bowl, lunch: buildLunch(), stick: buildSticks() }, drink = buildFrappe(); food.frappe = drink.table; g.add(food.lunch, food.stick, drink.table, drink.cup, drink.straw); const bits = [lump(), katsu(.5), chicken(.3)], bar = nude(); bits.forEach(m => g.add(m)); g.add(bar);
+    const food = { eat: bowl, lunch: buildLunch(), stick: buildSticks(), cake: buildCake(), ray: buildRay(), mochi: buildMochi(), maca: buildMaca() }, drink = buildFrappe(); food.frappe = drink.table; const fork = buildFork(), bite = wedge(.42, .42, .9), love = Array.from({ length: 9 }, (_, i) => { const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: i < 2 ? star : heartTex(), transparent: true, depthWrite: false })); m.renderOrder = 3; return m; }); g.add(food.cake, fork, bite, ...love); g.add(food.lunch, food.stick, drink.table, drink.cup, drink.straw); const bits = [lump(), katsu(.5), chicken(.3), rayBit()], bar = nude(), snack = { mochi: mochiBall(), maca: macaBall() }, pull = piece(new THREE.CylinderGeometry(.5, .5, 1, 20, 8).translate(0, .5, 0), F.mochi); { const P = pull.geometry.attributes.position; for (let i = 0; i < P.count; i++) { const k = 1 - .5 * sin(P.getY(i) * PI); P.setX(i, P.getX(i) * k); P.setZ(i, P.getZ(i) * k); } pull.geometry.computeVertexNormals(); } g.add(food.ray, food.mochi, food.maca, snack.mochi, snack.maca, pull); bits.forEach(m => g.add(m)); g.add(bar);
     const steam = [0, 1, 2, 3, 4, 5].map(() => { const m = new THREE.Sprite(mist.clone()); bowl.add(m); return m; }), sticks = [0, 1].map(() => add(stickGeo, stick, g)), noodles = new THREE.Group(); g.add(noodles); for (let i = 0; i < 9; i++) add(tube(i), noodle, noodles);
     const sweat = new THREE.InstancedMesh(drop, new THREE.MeshPhysicalMaterial({ color: '#d9f1ff', roughness: .04, clearcoat: 1, transparent: true, opacity: .78, emissive: '#8fc4e6', emissiveIntensity: .3 }), 110); sweat.frustumCulled = false; g.add(sweat);
-    return { g, food, drink, bits, bar, steam, sticks, noodles, sweat };
+    return { g, food, drink, fork, bite, love, bits, bar, snack, pull, steam, sticks, noodles, sweat };
   };
   const cushion = add(new RoundedBoxGeometry(4.2, LIFT, 4, 6, .5), std('#e78fb3', .9), root); // 키 작은 메짱의 길이 방석
   return { root, top, legs, cushion, seat, seats: [], paths: new Map() };
@@ -1548,35 +1782,45 @@ function buildMeal() {
 // 얼굴 위 땀길: 이마에서 턱까지 얼굴에 광선을 쏘아 표면을 따라가는 점을 찾는다 (머리마다 한 번만)
 const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _m = new THREE.Matrix4(), _s = new THREE.Vector3(), _UP = new THREE.Vector3(0, 1, 0);
 function sweatPaths(a) {
-  if (a === miku) { const k = 1 / a.k, o = [a.B.neck].flat()[0]; return { o, mouth: [0, 1.25 * k, .95 * k], lines: Array.from({ length: 11 }, (_, i) => { const th = (i / 10 - .5) * 2; return Array.from({ length: 7 }, (_, j) => { const y = 2.35 - j * .22, w = sqrt(max(1 - ((y - 1.95) / 1.15) ** 2, .1)); return [sin(th) * .93 * w * k, y * k, (.12 + cos(th) * .86 * w) * k]; }); }) }; } // 뼈에 붙은 그물이라 둥근 얼굴로 근사한다
-  const face = a === mae ? { o: a.head, y: [.2, -.6], mouth: [0, -.42, .75] } : { o: (a === man ? head : a.head).children.find(m => m.isGroup), y: [.3, -1], mouth: [0, -.66, .8] };
+  if (a === miku) { const k = 1 / a.k, o = [a.B.neck].flat()[0]; return { o, mouth: [0, 1.25 * k, .95 * k], eye: [.42 * k, 1.85 * k, 1.15 * k], lines: Array.from({ length: 11 }, (_, i) => { const th = (i / 10 - .5) * 2; return Array.from({ length: 7 }, (_, j) => { const y = 2.35 - j * .22, w = sqrt(max(1 - ((y - 1.95) / 1.15) ** 2, .1)); return [sin(th) * .93 * w * k, y * k, (.12 + cos(th) * .86 * w) * k]; }); }) }; } // 뼈에 붙은 그물이라 둥근 얼굴로 근사한다
+  const face = a === mae ? { o: a.head, y: [.2, -.6], mouth: [0, -.42, .75], eye: [.4, .02, 1.02] } : { o: (a === man ? head : a.head).children.find(m => m.isGroup), y: [.3, -1], mouth: [0, -.66, .8], eye: [.33, .02, .95] };
   const o = face.o, ray = new THREE.Raycaster(), hit = []; o.updateWorldMatrix(true, true); o.traverseVisible(m => { if (m.isMesh && !m.isSkinnedMesh && !m.isInstancedMesh) hit.push(m); });
   const lines = Array.from({ length: 11 }, (_, i) => { const th = (i / 10 - .5) * 2.1; return Array.from({ length: 7 }, (_, j) => {
     const y = mix(...face.y, j / 6), from = o.localToWorld(new THREE.Vector3(sin(th) * 3, y, cos(th) * 3)), to = o.localToWorld(new THREE.Vector3(0, y, .1)); ray.set(from, to.sub(from).normalize()); const h = ray.intersectObjects(hit, false)[0];
     const p = h ? o.worldToLocal(h.point.clone()) : new THREE.Vector3(sin(th) * .6, y, .1 + cos(th) * .7); return p.toArray(); }); });
-  const skin = o.children.find(m => m.isMesh).material; return { o, mouth: face.mouth, lines, skin, base: skin.color.clone(), rough: skin.roughness };
+  const skin = o.children.find(m => m.isMesh).material; return { o, mouth: face.mouth, eye: face.eye, lines, skin, base: skin.color.clone(), rough: skin.roughness };
 }
 const fr = x => x - floor(x), hash = i => fr(sin(i * 127.1 + 3.7) * 43758.5453);
 function mealTime(t, kind) {
-  const on = !!DANCES[kind]?.food, hot = kind === 'eat', BITE = BITES[kind];
+  const chop = kind === 'lunch' || kind === 'ray', on = !!DANCES[kind]?.food, hot = kind === 'eat', BITE = BITES[kind];
   if (meal) { meal.root.visible = on; for (const { skin, base, rough } of meal.paths.values()) if (skin) { skin.color.copy(base); skin.roughness = rough; } } if (!on) return; meal ??= buildMeal();
   const who = [man, mikuOn && miku, friendOn && friend, maeOn && mae].filter(Boolean), X = who.map(a => a.at[0]), l = min(...X) - 3.6, r = max(...X) + 3.6; meal.top.scale.x = r - l; meal.top.position.x = (l + r) / 2;
   meal.cushion.visible = maeOn; if (maeOn) meal.cushion.position.set(mae.at[0], FLOOR + LIFT / 2, STAGE);
   meal.legs.forEach((m, i) => m.position.set(i % 2 ? r - .6 : l + .6, FLOOR + 1.2, STAGE + BOWL + (i < 2 ? -1.5 : 2.7)));
   while (meal.seats.length < who.length) meal.seats.push(meal.seat()); meal.seats.forEach((s, i) => { s.g.visible = i < who.length; });
   who.forEach((a, n) => {
-    const s = meal.seats[n], c = t % BITE, near = a === mae ? .5 : 0; for (const k in s.food) { s.food[k].visible = k === kind; s.food[k].position.set(a.at[0], TOP, STAGE + BOWL - near - (k === 'lunch' ? .3 : 0)); } s.sweat.visible = hot; a.root.updateMatrixWorld(true);
+    const s = meal.seats[n], c = t % BITE, near = a === mae ? .5 : 0; for (const k in s.food) { s.food[k].visible = k === kind; s.food[k].position.set(a.at[0], TOP, STAGE + BOWL - near - (k === 'lunch' ? .3 : 0) + (k === 'ray' ? .2 : 0)); } s.sweat.visible = hot; a.root.updateMatrixWorld(true);
     const id = a.root.uuid + outfit; if (!meal.paths.has(id)) meal.paths.set(id, sweatPaths(a)); const P = meal.paths.get(id); if (P.skin && hot) { const k = ss(0, 6, t); P.skin.color.copy(P.base).lerp(HOT, k * .6); P.skin.roughness = mix(P.rough, .3, k); } // 매워서 점점 빨갛고 번들거린다
     // 젓가락: 손끝에서 그릇이나 입으로
     const bone = b => [a.B[b]].flat()[0], elbow = bone('elbowR').getWorldPosition(new THREE.Vector3()), hand = bone('wristR').getWorldPosition(new THREE.Vector3()); hand.add(_v.copy(hand).sub(elbow).normalize().multiplyScalar(a === mae ? .35 : .85));
-    const mouth = P.o.localToWorld(new THREE.Vector3(...P.mouth)), turn = floor(t / BITE) % 3, soup = new THREE.Vector3(a.at[0] + (hot ? -.3 + .25 * sin(t * 9) * ss(.6, .3, c) : kind === 'lunch' ? [.6, -.9, -1.3][turn] : -.6), TOP + (hot ? .75 : kind === 'lunch' ? .6 : 1.2), STAGE + BOWL - near - (hot ? .5 : kind === 'lunch' ? .9 : -.3)), up = kind === 'stick' ? ss(.6, 1.4, c) : ss(.6, 1.15, c) * (1 - (hot ? ss(2.15, 2.6, c) : ss(1.4, 1.9, c))), goal = soup.lerp(mouth, up); goal.y += .5 * sin(up * PI);
+    const mouth = P.o.localToWorld(new THREE.Vector3(...P.mouth)), turn = floor(t / BITE) % 3, soup = new THREE.Vector3(a.at[0] + (hot ? -.3 + .25 * sin(t * 9) * ss(.6, .3, c) : chop ? [.6, -.9, -1.3][turn] * (kind === 'ray' ? .6 : 1) : kind === 'cake' ? -.1 : -.6), TOP + (hot ? .75 : chop ? .6 : 1.2), STAGE + BOWL - near - (hot ? .5 : kind === 'lunch' ? .9 : chop ? .3 : -.3)), up = kind === 'stick' ? ss(.6, 1.4, c) : ss(.6, 1.15, c) * (1 - (hot ? ss(2.15, 2.6, c) : ss(1.4, 1.9, c))), goal = soup.lerp(mouth, up); goal.y += .5 * sin(up * PI);
     const dir = _w.copy(goal).sub(hand), len = clamp(dir.length(), 1.3, 3.6), tip = hand.clone().addScaledVector(dir.normalize(), len);
     { const { cup, fill, straw } = s.drink, on = cup.visible = straw.visible = kind === 'frappe', k = a === mae ? .8 : 1; if (on) { // 컵은 두 손 사이, 빨대는 컵 속에서 입으로
       const L = bone('wristL').getWorldPosition(new THREE.Vector3()), R = bone('wristR').getWorldPosition(new THREE.Vector3()), up = ss(.6, 1.1, c) * (1 - ss(3, 3.4, c)); cup.position.copy(L).add(R).multiplyScalar(.5); cup.position.z += (a === mae ? .3 : .55) + .1; cup.position.y = max(cup.position.y - 1.15 * k, TOP + .05); cup.scale.setScalar(k);
       fill.scale.y = 1 - .4 * ss(0, 1, (t % 28) / 28); straw.position.copy(cup.position).add(_v.set(0, .5 * k, 0)); const rest = _v.set(.28, 1, -.22).normalize().clone(), d = mouth.clone().sub(straw.position), far = d.length(); straw.quaternion.setFromUnitVectors(_UP, rest.lerp(d.normalize(), up).normalize()); straw.scale.set(1, mix(2.7 * k, clamp(far, 1.6, 3.6), up), 1); } }
+    { const { fork, bite, love } = s, on = kind === 'cake', rest = c > 1.8 && c < 3.3; fork.visible = on; bite.visible = on && c > .5 && c < 1.4; if (on) { // 포크로 떠먹고, 볼을 감쌀 때는 접시 옆에 내려놓는다
+      if (rest) { fork.position.set(a.at[0] + 1.9, TOP + .1, STAGE + BOWL - near - .6); fork.rotation.set(-PI / 2, 0, 0); } else { fork.quaternion.setFromUnitVectors(_UP.clone().negate(), dir); fork.position.copy(tip).addScaledVector(dir, -2.4); }
+      bite.position.copy(tip); bite.position.y -= .15; const joy = ss(1.5, 1.9, c) * (1 - ss(3.1, 3.5, c)), size = a === mae ? 1.6 : 1;
+      love.forEach((m, i) => { if (i < 2) { P.o.localToWorld(m.position.set((i ? -1 : 1) * P.eye[0], P.eye[1], P.eye[2])); m.scale.setScalar(max(joy * (.55 + .2 * sin(t * 13 + i * 2)) * size, .001)); m.material.rotation = .3 * sin(t * 4); return; }
+        const q = fr(t * .55 + i * .37), h = hash(i); P.o.localToWorld(m.position.set(0, P.eye[1], 0)); m.position.x += (h - .5) * 5 * size + .3 * sin(t * 3 + i); m.position.y += .8 + q * 3.4; m.position.z += .4; m.scale.setScalar(max(joy * sin(q * PI) * (.6 + .5 * h), .001)); }); } else for (const m of love) m.visible = false; if (on) for (const m of love) m.visible = true; }
     s.bar.visible = kind === 'stick' && c > .45 && c < 3.4; if (s.bar.visible) { const d = up > .95 ? hand.distanceTo(mouth) : 2.2, L = clamp(d, .1, 2.2) * (1 - ss(3.2, 3.4, c)); s.bar.quaternion.setFromUnitVectors(_UP, dir); s.bar.scale.set(1, L + .3, 1); s.bar.position.copy(hand).addScaledVector(dir, L); } // 입에 문 끝부터 짧아진다
-    s.bits.forEach((m, i) => { m.visible = kind === 'lunch' && i === turn && c > .5 && c < 1.38; m.position.copy(tip); m.rotation.y = .4; });
-    s.sticks.forEach((m, i) => { m.visible = kind === 'eat' || kind === 'lunch'; m.quaternion.setFromUnitVectors(_UP.clone().negate(), dir); m.scale.set(1, len + .7, 1); m.position.copy(hand).addScaledVector(dir, -.7).add(_v.set(i ? .09 : -.09, 0, i ? .05 : 0)); });
+    { // 손으로 집어 먹는 간식. 찹쌀떡은 입에서 손까지 늘어난다
+      const near = ss(.75, 1.1, c), size = a === mae ? .8 : 1; for (const k in s.snack) { const m = s.snack[k], bites = k === 'mochi' ? [[1.4, .8], [3, .5], [3.4, 0]] : [[1.2, 0]], left = bites.reduce((v, [at, n]) => c > at ? n : v, 1); m.visible = k === kind && c > .45 && left > 0; if (!m.visible) continue;
+        const grip = hand.clone(), lip = grip.distanceTo(mouth), pulled = k === 'mochi' && c > 1.4 && c < 2.35, touch = k === 'mochi' ? near * (1 - ss(1.4, 1.6, c)) + ss(2.6, 2.9, c) : near; m.position.copy(grip).lerp(mouth, touch * clamp(1 - .3 / lip)); m.scale.setScalar(left * size * (k === 'mochi' ? .85 : 1)); m.rotation.y = .5;
+        s.pull.visible = pulled; if (pulled) { const d = _v.copy(m.position).sub(mouth), L = d.length(); s.pull.position.copy(mouth); s.pull.quaternion.setFromUnitVectors(_UP, d.normalize()); const thin = .5 * clamp(.9 / max(L, .4), .42, 1) * size; s.pull.scale.set(thin, L, thin); } }
+      if (kind !== 'mochi' || c < 1.4) s.pull.visible = false; }
+    s.bits.forEach((m, i) => { m.visible = chop && i === (kind === 'ray' ? 3 : turn) && c > .5 && c < 1.38; m.position.copy(tip); m.rotation.y = .4; });
+    s.sticks.forEach((m, i) => { m.visible = hot || chop; m.quaternion.setFromUnitVectors(_UP.clone().negate(), dir); m.scale.set(1, len + .7, 1); m.position.copy(hand).addScaledVector(dir, -.7).add(_v.set(i ? .09 : -.09, 0, i ? .05 : 0)); });
     // 면: 집어 올렸다가 후루룩 줄어든다
     const held = hot && c > .5 && c < 2.1, L = min(max(tip.y - TOP - .95, .05), 2.9) * (1 - ss(1.25, 2.05, c)); s.noodles.visible = held && L > .06; s.noodles.position.copy(tip); s.noodles.scale.set(1.3, L, 1.3); s.noodles.rotation.set(.05 * sin(t * 11), .3 * sin(t * 3), .06 * sin(t * 9));
     s.steam.forEach((m, i) => { const q = fr(t * .28 + i / 6); m.position.set(.7 * sin(i * 2.1 + t * .6), 1.2 + q * 4, .5 * cos(i * 1.7)); m.scale.setScalar(1 + q * 2.2); m.material.opacity = .34 * sin(q * PI); });
@@ -1591,6 +1835,23 @@ function mealTime(t, kind) {
     s.sweat.instanceMatrix.needsUpdate = true;
   });
 }
+/* ───────── 책상 꾸미기: 미쿠 피규어 셋, 버섯 쿠션, 민트초코 휴대폰, 핑크 머그와 마우스 ───────── */
+const deco = new THREE.Group(), figures = new THREE.Group(); deco.position.y = D; scene.add(deco); deco.add(figures);
+[['#39c5bb', '#4a5058', '#39c5bb'], ['#ff9fc6', '#fff1f6', '#ff6fa8'], ['#bfe9f7', '#f4fbff', '#6fb8e8']].forEach(([hair, dress, tie], i) => { // 기본, 벚꽃, 눈
+  const g = new THREE.Group(), h = std(hair, .35), skin = std('#ffe3d3', .5), d = std(dress, .5), dark = std('#23323a', .3), ball = (R, m, x, y, z, sx = 1, sy = 1, sz = 1) => put(g, piece(new THREE.SphereGeometry(R, 24, 18).scale(sx, sy, sz), m), x, y, z), rod = (r0, r1, l, m, x, y, z, rz = 0) => put(g, piece(new THREE.CylinderGeometry(r0, r1, l, 16), m), x, y, z, 0, 0, rz);
+  rod(.46, .5, .08, std(tie, .25), 0, .04, 0); for (const s of [-1, 1]) { rod(.065, .055, .42, dark, s * .1, .28, 0); rod(.05, .045, .4, skin, s * .24, .72, .03, s * [.5, 2.2, .9][i]); ball(.075, dark, s * .1, .1, .04, 1, .8, 1.5); }
+  rod(.12, .3, .36, d, 0, .62, 0); rod(.03, .05, .22, std(tie, .3), 0, .68, .17); ball(.37, skin, 0, 1.12, .05, 1, .94, .95); ball(.42, h, 0, 1.19, -.07, 1, .98, .95);
+  for (let k = -2; k <= 2; k++) ball(.15, h, k * .13, 1.33 - .035 * k * k, .3 - .035 * k * k, .75, 1.25, .5); // 앞머리
+  for (const s of [-1, 1]) { ball(.055, dark, s * .15, 1.08, .385, .8, 1.35, .4); ball(.018, std('#fff', .2), s * .15 + .015, 1.11, .415); ball(.05, std('#ff9fb0', .8), s * .24, .99, .34, 1.2, .6, .3); ball(.1, dark, s * .4, 1.38, -.05); const w = put(g, piece(new THREE.ConeGeometry(.17, 1.1, 18).rotateX(PI).scale(1, 1, .7), h), s * (.58 + .06 * i), .86, -.1, 0, 0, s * (.18 + .12 * i)); w.castShadow = true; }
+  put(figures, g, -.25 + i * 1.25, 0, 7.05, 0, [-.15, 0, .15][i], 0);
+});
+{ const c = new THREE.Group(), red = std('#ef6a3c', .9, { bumpMap: fleece, bumpScale: 1.5 }), cream = std('#fbead0', .9, { bumpMap: fleece, bumpScale: 1.5 }), cap = new THREE.SphereGeometry(1, 40, 24), q = cap.attributes.position; for (let i = 0; i < q.count; i++) if (q.getY(i) < 0) q.setY(i, q.getY(i) * .22); cap.computeVertexNormals(); // 버섯 쿠션
+  put(c, piece(new THREE.SphereGeometry(.62, 32, 22).scale(1, .95, .85), cream), 0, .52, 0); put(c, piece(cap.scale(1.05, .95, .9), red), 0, .95, 0); for (const [a, e, R] of [[0, .75, .26], [1.1, .45, .2], [-1.1, .45, .2], [2.4, .7, .22], [-2.4, .7, .22], [.2, 1.45, .17]]) { const v = new THREE.Vector3(sin(a) * cos(e) * 1.05, .95 + sin(e) * .95, cos(a) * cos(e) * .9), m = put(c, piece(new THREE.SphereGeometry(R, 20, 14).scale(1, 1, .3), cream), v.x, v.y, v.z); m.lookAt(v.clone().multiplyScalar(2).sub(new THREE.Vector3(0, .95, 0))); }
+  for (const s of [-1, 1]) put(c, piece(new THREE.SphereGeometry(.06, 14, 10).scale(1, 1.7, .5), std('#2b1d18', .3)), s * .18, .55, .52); c.scale.setScalar(1.25); put(deco, c, -4.5, 0, 3.6, 0, .15, 0); }
+{ const g = new THREE.Group(), mint = canvasTex(256, 512, (c, w, h) => { c.fillStyle = '#a5ead3'; c.fillRect(0, 0, w, h); c.fillStyle = '#53301f'; for (let i = 0; i < 46; i++) { c.save(); c.translate(rnd() * w, 150 + rnd() * h); c.rotate(rnd() * 6); c.fillRect(-9, -6, 10 + rnd() * 14, 8 + rnd() * 9); c.restore(); } c.fillStyle = '#fff'; c.font = '700 74px sans-serif'; c.textAlign = 'center'; c.fillText('12:30', w / 2, 112); }); // 휴대폰
+  put(g, piece(new RoundedBoxGeometry(.82, 1.6, .1, 4, .05), std('#ff9cc4', .35)), 0, .86, 0); put(g, new THREE.Mesh(new THREE.PlaneGeometry(.72, 1.48), new THREE.MeshBasicMaterial({ map: mint })), 0, .86, .056); put(g, piece(new RoundedBoxGeometry(.7, .12, .7, 3, .04), std('#ffd3e4', .5)), 0, .06, .18); put(deco, g, -1.65, 0, 7.15, -.22, .12, 0); }
+{ const pink = std('#ff8fbd', .3), g = new THREE.Group(); put(g, piece(new THREE.LatheGeometry([[0, .04], [.34, .04], [.38, .1], [.38, .86], [.33, .86], [.33, .12], [0, .12]].map(a => new THREE.Vector2(...a)), 40), pink), 0, 0, 0); put(g, piece(new THREE.TorusGeometry(.22, .06, 10, 24), pink), .44, .46, 0); put(g, piece(new THREE.CircleGeometry(.33, 32).rotateX(-PI / 2), std('#3a2015', .2)), 0, .72, 0); put(deco, g, 3.75, 0, 7.2, 0, -.5, 0); // 머그와 마우스
+  put(deco, piece(new THREE.SphereGeometry(.4, 28, 18, 0, PI * 2, 0, PI / 2).scale(.8, .75, 1.25), pink), 2.75, .04, 4.6); }
 /* ───────── 기갈: 둘씩 머리채를 잡고 절대 안 놓는다 ───────── */
 const YELLS = ['놔!', '니가 놔!', '니가 먼저 놔!', '니가 먼저 놓으라고!!'];
 let twin = null, brawlKit = null, before = null, starting = false;
@@ -1708,15 +1969,12 @@ function endFight() { // 말풍선·효과를 치우고 크기를 되돌린다
 async function startFight() {
   if (starting || move === 'fight') return; starting = true;
   const was = { mikuOn, friendOn, maeOn };
-  $('pick').hidden = true; $('credit').hidden = false; $('credit').textContent = '싸울 사람들 모으는 중…';
+  $('credit').hidden = false; $('credit').textContent = '싸울 사람들 모으는 중…';
   await new Promise(r => setTimeout(r, 60));
   friend ??= buildFriend(); mae ??= buildMaeFriend();
   if (!miku && !twin) {
-    await Promise.race([ready, new Promise(r => setTimeout(r, 2000))]);
-    if (saved?.length) await useFiles(saved);
-    if (!miku) try { await useFiles(await bundled(), true); } catch (e) { console.error(e); }
+    if (busy) { while (busy) await new Promise(r => setTimeout(r, 50)); was.mikuOn = mikuOn; } else await toggleMiku(); // 처음 열 때 부르던 미쿠는 싸움 뒤에도 남는다
     if (!miku) twin = buildTwin();
-    $('msg').textContent = '';
   }
   before = was; mikuOn = !!miku; friendOn = maeOn = true; $('credit').textContent = credit;
   starting = false; move = 'fight'; t0 = 0; if (outfit === 'fairy') wear('plain'); arrange(); go('full');
@@ -1729,19 +1987,24 @@ headTo(nape, NAPE);
 const nod = t => { const n = floor(t / 4.2), c = t % 4.2, wake = k => k % 3 === 0 ? .3 : .68; return (c < 3.7 ? mix(wake(n), 1, ss(0, 2.6, c)) : mix(1, wake(n + 1), ss(3.7, 4.05, c))) * ss(0, 1.2, t); };
 let doze = 0;
 const friendBlink = t => calm ? 0 : exp(-(((t % 5.1 - 3) / .07) ** 2));
-const gap = () => move === 'break' ? 1.4 : DANCES[move]?.sit ? 1.3 : DANCES[move] ? 1.2 : move === 'fly' ? 1.35 : 1;
+const gap = () => move === 'break' || role() === 'fan' ? 1.4 : DANCES[move]?.sit ? 1.3 : DANCES[move] ? 1.2 : move === 'fly' ? 1.35 : 1;
 // 서 있는 자리: 주인공 옆으로 오른쪽, 왼쪽, 오른쪽… 번갈아 선다. 친구를 더하려면 pals 에 이름만 넣으면 된다
 const pals = () => [mikuOn && 'miku', friendOn && 'friend', maeOn && 'mae'].filter(Boolean);
 const spot = who => { const l = pals(), n = l.length, i = l.indexOf(who), k = i < 0 ? 0 : (i % 2 ? -1 : 1) * (floor(i / 2) + 1); return (k - (n % 2) / 2) * (n === 1 ? 8.8 : 6.6) * gap(); }, manX = () => spot('man');
+// 주인공이 혼자 하는 동작일 때 친구들이 맡는 몫
+const role = () => move === 'wind' ? 'brace' : move === 'sulk' ? 'sorry' : move === 'idle' && outfit === 'prince' ? 'fan' : null;
 function arrange() { // 자리 배치: 앉아 있으면 의자 옆, 서 있으면 책상 앞 무대
   const up = !seated(), z = up ? STAGE : 0;
-  if (up) { if (man) man.root.visible = false; const k = ['fairy','idol','mae'].includes(outfit) ? outfit : 'plain'; man = men[k] ??= k === 'fairy' ? buildFairy() : k === 'idol' ? buildIdol() : k === 'mae' ? buildMaeMan() : buildStand(); }
+  if (up) { if (man) man.root.visible = false; const k = ['fairy','idol','mae','prince','daily','bunny'].includes(outfit) ? outfit : 'plain'; man = men[k] ??= k === 'fairy' ? buildFairy() : k === 'idol' ? buildIdol() : k === 'mae' ? buildMaeMan() : k === 'prince' ? buildPrince() : k === 'daily' ? buildDaily() : k === 'bunny' ? buildBunny() : buildStand(); }
   body.visible = !up; if (man) { man.root.visible = up; man.at = [manX(), STAGE]; man.face = 0; }
   if (up) headTo(man.B.neck, man.P.neck); else headTo(nape, NAPE);
   if (twin) twin.root.visible = move === 'fight' && !miku;
   if (miku) { miku.root.visible = mikuOn; miku.at = up ? [spot('miku'), STAGE] : [4.6, -.6]; miku.face = up ? 0 : -.3; miku.flip = true; }
   if (friend) { dressFriend(); friend.root.visible = friendOn; friend.at = up ? [spot('friend'), STAGE - (mikuOn && move === 'break' ? 4 : 0)] : [-4.7, -1.4]; friend.face = up ? 0 : .12; friend.flip = !mikuOn; }
   if (mae) { mae.root.visible = maeOn; mae.at = up ? [spot('mae'), STAGE + (mikuOn && move === 'break' ? 5 : 0)] : [-10.4, 1]; mae.face = up ? 0 : .3; mae.flip = spot('mae') > 0; }
+  if (move === 'wind') { const l = pals().filter(n => n !== 'friend'), x = 3.8 * l.length - 11; man.at = [x + 7, STAGE]; if (friend) { friend.at = [x, STAGE]; friend.flip = false; } l.forEach((n, i) => { const a = n === 'miku' ? miku : mae; a.at = [x - 7.6 * (i + 1), STAGE]; a.flip = false; }); }
+  if (move === 'spicy') { const l = pals(), x = 3.3 * l.length - 3.6; man.at = [x, STAGE]; l.forEach((n, i) => { ({ miku, friend, mae })[n].at = [x - 6.8 * (i + 1), STAGE]; }); }
+  if (up && role() === 'fan') for (const a of [miku, friend, mae]) if (a) a.face = .55 * Math.sign(man.at[0] - a.at[0]);
   const half = up ? 11 + pals().length * 4 : 13, sh = key.shadow.camera; Object.assign(sh, { left: -half, right: half }); sh.updateProjectionMatrix(); // 그림자가 끝에 선 친구까지 덮게
   dressMiku(); dressMae();
   key.position.set(-5, 9, 10 + z); key.target.position.set(0, -3, z);
@@ -1749,66 +2012,58 @@ function arrange() { // 자리 배치: 앉아 있으면 의자 옆, 서 있으�
 }
 
 /* ───────── 시점 + 살아 있는 움직임 ───────── */
-const V = { quarter: [[-4.4, .1, 9.8], [0, -1.15, 0]], front: [[0, -.1, 10], [0, -1.05, 0]], back: [[3, .6, -23], [0, -3.6, 0]], side: [[-11, .1, 1.6], [0, -1.4, .6]], full: [[-15, 4, 24], [.6, -5.4, 1]], doze: [[-15, -.6, 6.5], [0, -4, 1.6]] };
+const V = { quarter: [[-4.4, .1, 9.8], [0, -1.15, 0]], front: [[0, -.1, 10], [0, -1.05, 0]], back: [[3, .6, -23], [0, -3.6, 0]], side: [[-11, .1, 1.6], [0, -1.4, .6]], full: [[-15, 4, 24], [.6, -5.4, 1]], doze: [[-15, -.6, 6.5], [0, -4, 1.6]], sulk: [[-2.2, .2, 13.5], [0, -1.9, 0]] };
 const wide = () => camera.aspect < 1 ? 1 / max(camera.aspect, .45) * .8 : 1; // 세로 화면에서는 더 멀리
 let fly = null, last = 0, view = 'quarter';
 const place = k => {
   const up = !seated(), o = up ? [manX(), UP + (move === 'fly' ? 1.7 : 0), STAGE] : [0, 0, 0], n = pals().length;
-  const [p, t] = (k === 'full' && move === 'fight' ? (camera.aspect < 1 ? [[0, 16, STAGE + 50], [0, -4.5, STAGE]] : [[0, 3, STAGE + 46], [0, -4.2, STAGE]]) : k === 'full' && DANCES[move]?.sit ? [[-3, 1.5, STAGE + 31 + n * 7], [0, -8.6, STAGE + 1]] : k === 'full' && move === 'break' ? [[-4, -2, STAGE + 54 + n * 11], [0, -6.6, STAGE]] : k === 'full' && up ? [[-5, 1, STAGE + 50 + max(n - 1, 0) * 12], [0, -4, STAGE]] : k === 'full' && maeOn ? [[-7, 4, 54], [mikuOn ? -1.5 : -3, -3.8, 0]] : k === 'full' && friendOn ? [[-6, 4, 45], [mikuOn ? 0 : -1.4, -3.6, 0]] : k === 'full' && mikuOn ? [[-12, 4, 41], [1.6, -4.4, 0]] : V[k].map(v => v.map((c, i) => c + o[i]))).map(v => new THREE.Vector3(...v));
-  p.sub(t); const half = move === 'fight' ? (camera.aspect < 1 ? 8.5 : 16) : up ? n * (n === 1 ? 4.4 : 3.3) * gap() + 5.5 : maeOn ? 12 : 0; // 줄 선 사람이 모두 들어올 거리. 좁은 화면일수록 멀어진다
-  return { t, p: p.multiplyScalar(max(wide(), 1, k === 'full' && n ? half / (.249 * camera.aspect) / p.length() : 0)).add(t) };
+  const [p, t] = (k === 'full' && move === 'fight' ? (camera.aspect < 1 ? [[0, 16, STAGE + 50], [0, -4.5, STAGE]] : [[0, 3, STAGE + 46], [0, -4.2, STAGE]]) : k === 'full' && move === 'wind' ? [[-4, -1, STAGE + 57 + n * 4], [0, -5, STAGE]] : k === 'full' && move === 'spicy' ? [[-3, 0, STAGE + 46 + n * 5], [0, -4.6, STAGE]] : k === 'full' && DANCES[move]?.sit ? [[-3, 1.5, STAGE + 31 + n * 7], [0, -8.6, STAGE + 1]] : k === 'full' && move === 'break' ? [[-4, -2, STAGE + 54 + n * 11], [0, -6.6, STAGE]] : k === 'full' && up ? [[-5, 1, STAGE + 50 + max(n - 1, 0) * 12], [0, -4, STAGE]] : k === 'full' && maeOn ? [[-7, 4, 54], [mikuOn ? -1.5 : -3, -3.8, 0]] : k === 'full' && friendOn ? [[-6, 4, 45], [mikuOn ? 0 : -1.4, -3.6, 0]] : k === 'full' && mikuOn ? [[-12, 4, 41], [1.6, -4.4, 0]] : V[k].map(v => v.map((c, i) => c + o[i]))).map(v => new THREE.Vector3(...v));
+  p.sub(t); const half = move === 'fight' ? (camera.aspect < 1 ? 8.5 : 16) : move === 'wind' ? 11 + n * 3.8 : move === 'spicy' ? 8 + n * 3.6 : up ? n * (n === 1 ? 4.4 : 3.3) * gap() + 5.5 : maeOn ? 12 : 0; // 줄 선 사람이 모두 들어올 거리. 좁은 화면일수록 멀어진다
+  return { t, p: p.multiplyScalar(max(wide(), 1, k === 'full' && (n || move === 'spicy') ? half / (.249 * camera.aspect) / p.length() : 0)).add(t) };
 };
 const $ = i => document.getElementById(i);
 const go = k => { fly = place(k); view = k; draw(); };
-const doMove = m => { if (m === 'fight') return startFight(); if (move === 'fight') endFight(); if (['fairy', 'mae'].includes(outfit) && (m === 'sit' || m === 'doze')) wear('plain'); move = m; // 요정 옷은 서거나 날 때만 입는다
-  t0 = 0; arrange(); go(m === 'doze' && !pals().length ? 'doze' : 'full'); };
-const mikuShow = on => { mikuOn = on; $('pick').hidden = true; arrange(); go('full'); };
-// 고른 파일에 맞는 표기. 모르는 모델은 파일 이름만 보여 준다
-const creditFor = f => /appearance|mamama|アペンド|あぴ/i.test(f) ? 'Appearance Miku: 제작 mamama · ©ANGEL Project · ©Crypton Future Media, INC. www.piapro.net' : `모델: ${f}` + (/初音ミク|miku/i.test(f) ? ' · 初音ミク ©Crypton Future Media, INC. www.piapro.net' : '');
-// 고른 파일을 이 브라우저(IndexedDB)에만 기억한다. 저장이 막힌 환경이면 매번 고르면 된다
-const store = (mode, fn) => new Promise((ok, no) => { const o = indexedDB.open('partner', 1); o.onupgradeneeded = () => o.result.createObjectStore('f'); o.onerror = () => no(o.error); o.onsuccess = () => { const q = fn(o.result.transaction('f', mode).objectStore('f')); q.onsuccess = () => { ok(q.result); o.result.close(); }; q.onerror = () => no(q.error); }; });
-let saved = null; const ready = store('readonly', f => f.get('files')).then(f => { saved = f; }).catch(() => {}); // 미리 읽어 둬서 누르면 바로 반응한다
-const pickFile = () => { $('pick').hidden = !$('pick').hidden; };
+let sulkBack = null; // 화면을 눌러서 삐졌을 때 돌아갈 동작
+const doMove = m => { sulkBack = null; if (m === 'fight') return startFight(); if (move === 'fight') endFight(); if (['fairy', 'mae', 'prince'].includes(outfit) && (m === 'sit' || m === 'doze')) wear('plain'); move = m; // 요정 옷은 서거나 날 때만 입는다
+  t0 = 0; arrange(); go((m === 'doze' || m === 'sulk') && !pals().length ? m : 'full'); };
+const mikuShow = on => { mikuOn = on; arrange(); go('full'); };
 let busy = false, credit = '';
 const toggleMiku = async () => {
   if (move === 'fight') doMove('idle');
   if (miku) return mikuShow(!mikuOn); if (busy) return; busy = true;
   $('credit').hidden = false; $('credit').textContent = '미쿠를 불러오는 중…';
-  await Promise.race([ready, new Promise(r => setTimeout(r, 2000))]);
-  if (saved?.length) await useFiles(saved);
-  if (!miku) try { await useFiles(await bundled(), true); } catch (e) { console.error(e); $('msg').textContent = e.message; }
-  if (!miku) { $('credit').hidden = true; $('pick').hidden = false; }
+  try { miku = await loadMMD(await bundled()); wear(outfit); $('credit').textContent = credit = CREDIT; mikuShow(true); }
+  catch (e) { console.error(e); $('credit').textContent = '미쿠를 불러오지 못했어요. 친구 메뉴에서 다시 눌러 주세요.'; }
   busy = false;
 };
 // 사이트에 함께 넣은 모델: Sour暄 제작, 재배포 허용(miku/ReadMe.txt 를 반드시 함께 둔다)
 const BUNDLED = ['Black.pmx', 'tex/B.png', 'tex/W.png', 'tex/eye.png', 'tex/eye2.png', 'tex/hair.png', 'tex/other.png', 'tex/skin.png', 'spa/hair.png', 'toon/B.png', 'toon/W.png', 'toon/hair.png', 'toon/skin.png'];
 const bundled = () => Promise.all(BUNDLED.map(async name => { const q = await fetch('miku/' + name); if (!q.ok) throw new Error('미쿠 파일을 불러오지 못했어요.'); const b = await q.arrayBuffer(); return { name, arrayBuffer: async () => b }; }));
-const useFiles = async (files, own) => { $('msg').textContent = '모델을 불러오는 중…'; try { const next = await loadMMD(files); if (miku) scene.remove(miku.root); miku = next; wear(outfit); $('credit').textContent = credit = own ? 'Sour式初音ミク: 제작 Sour暄 · 初音ミク ©Crypton Future Media, INC. www.piapro.net' : creditFor(miku.file); $('msg').textContent = ''; mikuShow(true); if (!own) store('readwrite', f => f.put(files, 'files')).catch(() => {}); } catch (e) { console.error(e); $('msg').textContent = e.message || '모델을 열지 못했어요.'; } };
-$('file').onchange = e => { if (e.target.files.length) useFiles([...e.target.files]); };
+const CREDIT = 'Sour式初音ミク: 제작 Sour暄 · 初音ミク ©Crypton Future Media, INC. www.piapro.net';
 
-const toggleMae = () => { if (move === 'fight') doMove('idle'); mae ??= buildMaeFriend(); maeOn = !maeOn; $('pick').hidden = true; arrange(); go('full'); };
+const toggleMae = () => { if (move === 'fight') doMove('idle'); mae ??= buildMaeFriend(); maeOn = !maeOn; arrange(); go('full'); };
 const toggleFriend = async () => {
   if (move === 'fight') doMove('idle');
-  if (!friend) { $('credit').hidden = false; $('credit').textContent = '익명의 친구를 부르는 중…'; await new Promise(r => setTimeout(r, 60)); friend = buildFriend(); $('credit').textContent = miku ? credit : ''; }
-  friendOn = !friendOn; $('pick').hidden = true; arrange(); go('full');
+  if (!friend) { $('credit').hidden = false; $('credit').textContent = '허연구원님을 부르는 중…'; await new Promise(r => setTimeout(r, 60)); friend = buildFriend(); $('credit').textContent = miku ? credit : ''; }
+  friendOn = !friendOn; if (!friendOn && move === 'wind') return doMove('idle'); arrange(); go('full');
 };
 
 /* 메뉴: 버튼을 늘리려면 해당 묶음에 한 줄만 더하면 된다. [이름, 누르면 할 일, 켜져 있는지] */
 const viewBtn = (name, k) => [name, () => go(k), () => view === k], moveBtn = (name, m) => [name, () => doMove(m), () => move === m];
-const dressBtn = (name, o) => [name, async () => { wear(o); if (o === 'idol' && !friendOn) await toggleFriend(); if (o === 'fairy') doMove('fly'); else if (move === 'fly' || (o === 'mae' && seated())) doMove('idle'); else { arrange(); if (o === 'xmas' || o === 'idol') go('full'); } }, () => outfit === o];
+const dressBtn = (name, o) => [name, async () => { wear(o); if (o === 'idol' ? !friendOn : o === 'prince' && !pals().length) await toggleFriend(); if (o === 'fairy') doMove('fly'); else if (move === 'fly' || o === 'prince' || (o === 'mae' && seated())) doMove('idle'); else { arrange(); if (o === 'xmas' || o === 'idol') go('full'); } }, () => outfit === o];
 const feedBtn = (name, m) => [name, () => doMove(move === m ? 'idle' : m), () => move === m]; // 다시 누르면 그만 먹는다
 const MENU = {
   시점: [viewBtn('사진 각도', 'quarter'), viewBtn('정면', 'front'), viewBtn('옆모습', 'side'), ['뒷모습', () => { if (seated()) doMove('idle'); go('back'); }, () => view === 'back'], viewBtn('전체', 'full'),
     ['자동 회전', () => { controls.autoRotate = !controls.autoRotate; fly = null; }, () => controls.autoRotate]],
-  동작: [moveBtn('앉기', 'sit'), moveBtn('서기', 'idle'), moveBtn('꾸벅꾸벅 졸기', 'doze'), moveBtn('손 흔들기', 'wave'), moveBtn('드론 날리기', 'drone'), moveBtn('점프', 'jump'), moveBtn('기지개', 'stretch'), moveBtn('💢 기갈', 'fight')],
+  동작: [moveBtn('앉기', 'sit'), moveBtn('서기', 'idle'), moveBtn('꾸벅꾸벅 졸기', 'doze'), moveBtn('손 흔들기', 'wave'), moveBtn('드론 날리기', 'drone'), ['바람불기', async () => { if (move === 'fight') doMove('idle'); if (!friendOn) await toggleFriend(); doMove('wind'); }, () => move === 'wind'], moveBtn('삐지기', 'sulk'), moveBtn('19금 봤을 때', 'spicy'), moveBtn('점프', 'jump'), moveBtn('기지개', 'stretch'), moveBtn('💢 기갈', 'fight')],
   춤: [moveBtn('춤추기', 'dance'), moveBtn('통통 댄스', 'pop'), moveBtn('제로투', 'zerotwo'), moveBtn('500풍선 쏘기', 'balloon'), moveBtn('브레이크댄스', 'break'), moveBtn('배드 챌린지', 'bad'), moveBtn('체포하겠어', 'police'), moveBtn('네온', 'neon'), moveBtn('레드레드', 'red'), moveBtn('404', 'era'), moveBtn('루드', 'rude'), moveBtn('캐치 캐치', 'catch'), moveBtn('붐팔라', 'boom'), moveBtn('잇츠 미', 'itsme'), moveBtn('연애의 조건', 'love')],
-  복장: [dressBtn('평상복', 'plain'), dressBtn('크리스마스', 'xmas'), dressBtn('요정', 'fairy'), dressBtn('걸그룹', 'idol'), dressBtn('메짱', 'mae')],
-  친구: [['미쿠랑 같이있기', toggleMiku, () => mikuOn], ['익명의 친구랑 같이있기', toggleFriend, () => friendOn], ['메짱의 길이랑 같이있기', toggleMae, () => maeOn], ['모델 파일 바꾸기', pickFile, () => false]],
-  먹이주기: [feedBtn('🍜 마라탕', 'eat'), feedBtn('🍱 도련님 도시락', 'lunch'), feedBtn('🍫 누드 빼빼로', 'stick'), feedBtn('🍒 딥초코체리 프라페', 'frappe')],
+  복장: [dressBtn('평상복', 'plain'), dressBtn('우빈 평상복', 'daily'), dressBtn('크리스마스', 'xmas'), dressBtn('요정', 'fairy'), dressBtn('걸그룹', 'idol'), dressBtn('메짱', 'mae'), dressBtn('도련님', 'prince'), dressBtn('🐰 몽실토끼', 'bunny')],
+  친구: [['미쿠랑 같이있기', toggleMiku, () => mikuOn], ['허연구원님이랑 같이있기', toggleFriend, () => friendOn], ['메짱의 길이랑 같이있기', toggleMae, () => maeOn]],
+  먹이주기: [feedBtn('🍜 마라탕', 'eat'), feedBtn('🍱 도련님 도시락', 'lunch'), feedBtn('🍫 누드 빼빼로', 'stick'), feedBtn('🍒 딥초코체리 프라페', 'frappe'), feedBtn('🍰 바스크 치즈케이크', 'cake'), feedBtn('🐟 가오리찜', 'ray'), feedBtn('🍡 육구방앗간 찹쌀떡', 'mochi'), feedBtn('🌰 마카다미아 초콜릿', 'maca')],
 };
 let tab = '시점';
 const button = (name, run) => { const b = document.createElement('button'); b.textContent = name; b.onclick = async () => { await run(); draw(); }; return b; };
-const tabs = Object.keys(MENU).map(n => button(n, () => { tab = tab === n ? null : n; $('pick').hidden = true; build(); }));
+const tabs = Object.keys(MENU).map(n => button(n, () => { tab = tab === n ? null : n; build(); }));
 $('tabs').append(...tabs);
 function build() { $('tray').hidden = !tab; $('tray').ariaLabel = tab; $('tray').replaceChildren(...(MENU[tab] ?? []).map(([n, run]) => button(n, run))); draw(); }
 function draw() { tabs.forEach(b => b.setAttribute('aria-expanded', b.textContent === tab)); [...$('tray').children].forEach((b, i) => b.setAttribute('aria-pressed', MENU[tab][i][2]())); }
@@ -1818,13 +2073,34 @@ const resize = () => { camera.aspect = innerWidth / innerHeight; camera.updatePr
 addEventListener('resize', resize); resize();
 { const s = place('quarter'); camera.position.copy(s.p); controls.target.copy(s.t); }
 const mouse = { x: 0, y: 0 }; addEventListener('pointermove', e => { mouse.x = e.clientX / innerWidth * 2 - 1; mouse.y = e.clientY / innerHeight * 2 - 1; });
+/* 화면 누르기: 피규어를 누르면 미쿠가 오고, 다른 곳을 3초 안에 다섯 번 누르면 삐진다 */
+let taps = [], press = null; const finger = new THREE.Raycaster();
+renderer.domElement.addEventListener('pointerdown', e => { press = [e.clientX, e.clientY, e.timeStamp]; });
+renderer.domElement.addEventListener('pointerup', e => {
+  if (!press || hypot(e.clientX - press[0], e.clientY - press[1]) > 8 || e.timeStamp - press[2] > 400) return; press = null;
+  finger.setFromCamera(new THREE.Vector2(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2), camera); const hit = finger.intersectObjects([figures, desk, body, ...(man ? [man.root] : [])], true).find(h => { for (let o = h.object; o; o = o.parent) if (!o.visible) return false; return true; });
+  let o = hit?.object; while (o && o !== figures) o = o.parent; if (o) { taps = []; if (!mikuOn) toggleMiku().then(draw); return; } // 부르기만 한다. 보내는 건 친구 메뉴에서
+  taps = [...taps.filter(q => e.timeStamp - q < 3000), e.timeStamp]; if (taps.length >= 5 && move !== 'sulk') { taps = []; const back = move; doMove('sulk'); sulkBack = back; }
+});
 /* 말풍선: 주인공이 가끔 한마디 한다. 대사를 더하려면 LINES 에 넣으면 된다 */
 const LINES = ['카페인조아', '디저트조아', '개.강.조.아', '아모르파티', '나자신일안한다'], say = $('say'); let sayAt = 2.5, sayOff = 0, bag = [];
+// 동작에 맞는 대사: { len 되풀이 간격, talk: [말, 시작, 끝, 친구가 하면 1] }
+const SCENE = {
+  wind: { len: 7.8, talk: [['날라가요~', 2.2, 4.6], ['저도 힘들어요', 4.9, 7.3, 1]] },
+  spicy: { len: 8, talk: [['매워요', 1.7, 4], ['매워요', 5.4, 7.4]] },
+  sulk: { len: 7, talk: [['흥!', 3.3, 5.2]] },
+  cake: { len: 7.6, talk: [['디저트조아', 1.9, 3.6]] },
+};
+function bubble(el, face, on, lift = 0) {
+  const p = face.localToWorld(new THREE.Vector3(0, lift ? 0 : 1.6, 0)); p.y += lift || 1.15; p.project(camera); el.classList.toggle('on', on && p.z < 1);
+  const w = el.offsetWidth, h = el.offsetHeight, x = (p.x + 1) / 2 * innerWidth, y = (1 - p.y) / 2 * innerHeight - h - 12, X = clamp(x - w / 2, 8, max(innerWidth - w - 8, 8)); // 화면 밖으로 나가지 않게
+  el.style.transform = `translate(${X}px,${clamp(y, 8, innerHeight - h - 150)}px)`; el.style.setProperty('--tail', clamp(x - X - w / 2, 24 - w / 2, w / 2 - 24) + 'px');
+}
 function speak(t) {
+  const show = SCENE[move]; if (show) { const c = t0 % show.len; for (const pal of [0, 1]) { const el = pal ? $('say2') : say, now = show.talk.find(q => !!q[3] === !!pal && c > q[1] && c < q[2]); if (now && el.textContent !== now[0]) el.textContent = now[0]; if (!pal || friend) bubble(el, pal ? friend.head : head, !!now, !pal && move === 'wind' ? 2.8 : 0); } sayOff = 0; sayAt = t + 3; return; }
+  $('say2').classList.remove('on');
   if (t > sayAt) { if (!bag.length) { bag = LINES.map(l => [Math.random(), l]).sort((a, b) => a[0] - b[0]).map(l => l[1]); if (bag[0] === say.textContent) bag.push(bag.shift()); } say.textContent = bag.shift(); sayOff = t + 3; sayAt = t + 7 + Math.random() * 5; } // 섞어서 한 번씩 다 말한 뒤 다시 섞는다
-  const p = head.localToWorld(new THREE.Vector3(0, 1.6, 0)); p.y += 1.15; p.project(camera); say.classList.toggle('on', t < sayOff && p.z < 1 && move !== 'fight'); if (t > sayOff + .3) return;
-  const w = say.offsetWidth, h = say.offsetHeight, x = (p.x + 1) / 2 * innerWidth, y = (1 - p.y) / 2 * innerHeight - h - 12, X = clamp(x - w / 2, 8, max(innerWidth - w - 8, 8)); // 화면 밖으로 나가지 않게
-  say.style.transform = `translate(${X}px,${clamp(y, 8, innerHeight - h - 150)}px)`; say.style.setProperty('--tail', clamp(x - X - w / 2, 24 - w / 2, w / 2 - 24) + 'px');
+  if (t < sayOff + .3) bubble(say, head, t < sayOff && move !== 'fight'); else say.classList.remove('on');
 }
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 document.getElementById('load').remove();
@@ -1850,17 +2126,20 @@ renderer.setAnimationLoop(ms => {
   if (!seated()) { act(man, move, t0, soft, FLOOR + 16.1); man.flutter?.(calm ? 0 : t); }
   mealTime(t0, move); flyDrones(t0, move === 'drone');
   if (move === 'balloon') flyBalloons(t0); if (balloons) balloons.visible = move === 'balloon';
-  if (friendOn) { const k = seated() || move === 'idle' ? 'arrest' : move; friend.flutter?.(calm ? 0 : t); friend.grip(k === 'arrest' || (k === 'police' && t0 % DANCES.police.len > 14.8)); act(friend, k, t0, soft, FLOOR + 16.1 * TALL); for (const e of friend.eyes) e.rotation.y = eyes[0].rotation.y; }
-  if (mikuOn) act(miku, seated() ? (t % 14 > 10 ? 'wave' : 'idle') : move, t0, soft, FLOOR), miku.flap?.(calm ? 0 : t);
-  if (maeOn) { act(mae, seated() ? (t % 11 > 8 ? 'wave' : 'idle') : move, t0, soft, FLOOR); mae.flutter(calm ? 0 : t); mae.flap?.(calm ? 0 : t); mae.blink(calm ? 0 : exp(-(((t % 3.7 - 2) / .07) ** 2))); }
+  if (friendOn) { const k = move === 'wind' ? 'hold' : role() ?? (seated() || move === 'idle' ? 'arrest' : move); friend.flutter?.(calm ? 0 : t); friend.grip(k === 'arrest' || (k === 'police' && t0 % DANCES.police.len > 14.8)); act(friend, k, t0, soft, FLOOR + 16.1 * TALL); for (const e of friend.eyes) e.rotation.y = eyes[0].rotation.y; }
+  if (mikuOn) act(miku, seated() ? (t % 14 > 10 ? 'wave' : 'idle') : role() ?? move, t0, soft, FLOOR), miku.flap?.(calm ? 0 : t);
+  if (maeOn) { act(mae, seated() ? (t % 11 > 8 ? 'wave' : 'idle') : role() ?? move, t0, soft, FLOOR); mae.flutter(calm ? 0 : t); mae.flap?.(calm ? 0 : t); mae.blink(calm ? 0 : exp(-(((t % 3.7 - 2) / .07) ** 2))); }
   }
+  blow(t0, move === 'wind'); peek(t0, move === 'spicy'); fanning(t0, role() === 'fan' && !seated());
+  const sulky = move === 'sulk' ? ss(0, .5, t0) : 0; uPout.value = mix(uPout.value, sulky, soft); if (sulky) for (const e of eyes) e.rotation.y = .42 * sulky; if (move === 'sulk' && sulkBack && t0 > 8) doMove(sulkBack);
   const b = t % 4.3, close = calm ? 0 : exp(-(((b - 4) / .07) ** 2));
-  const shut = max(close, ss(.15, .5, doze));
+  const shut = max(close, ss(.15, .5, doze), .5 * uPout.value);
   for (const l of lids) l.rotation.x = mix(-.45, .3, shut); // 윗눈꺼풀이 눈동자 위로 내려온다
   if (friend) for (const l of friend.lids) l.rotation.x = mix(-.42, .3, friendBlink(t));
   miku?.blink(close);
   renderer.render(scene, camera); speak(t);
 });
+toggleMiku().then(draw); // 미쿠는 처음부터 함께 있다
 </script>
 </body>
 </html>
