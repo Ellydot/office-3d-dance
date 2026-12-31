@@ -756,7 +756,7 @@ const patch = (N, M, fn, map) => { const g = new THREE.PlaneGeometry(1, 1, N, M)
   return [g, std('#fff', .8, { map, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 })]; };
 let studGeo = null;
 const studs = (f, ys) => { studGeo ??= fuse([[new THREE.TorusGeometry(.095, .03, 8, 20), new THREE.Matrix4()], [new THREE.CylinderGeometry(.1, .1, .035, 20).rotateX(PI / 2), new THREE.Matrix4()]]); // 천과 같은 색 단추
-  const g = new THREE.BufferGeometry(), at = []; g.userData.pin = i => at[i / (g.attributes.position.count / ys.length) | 0]; // pin: 단추 하나가 늘어나지 않고 통째로 천을 따라간다
+  const g = new THREE.BufferGeometry(), at = []; g.userData.pin = i => { const p = g.attributes.position, q = at[i / (p.count / ys.length) | 0]; return [q[0], p.getY(i), q[2]]; }; // pin: 단추가 옆으로 늘어나지 않고 천의 기울기만 따라간다
   return slowly(g, (function* () { const list = []; for (const y of ys) { const z = onto(f, 0, y), n = grad(f, 0, y, z, .03); at.push([0, y, z]); list.push([studGeo, new THREE.Matrix4().lookAt(new THREE.Vector3(...n), new THREE.Vector3(), new THREE.Vector3(0, 1, 0)).setPosition(0, y + n[1] * .015, z + n[2] * .015)]); yield; } fuse(list, g); })()); };
 const hoodOut = (x, y, z) => { // 정수리는 높고 아래로 갈수록 넓어져 어깨에 얹힌다
   const d = smin(ell(x, y, z, 0, .2, -.14, 1.4, 1.5, 1.46), cap(x, y, z / .8, 0, -.7, -.45, 0, -1.7, -.95, 1.2, 1.26) * .85, .5);
@@ -1072,13 +1072,13 @@ function buildStand(o = {}) {
   }
   root.updateMatrixWorld(true);
   const names = Object.keys(B), skel = new THREE.Skeleton(names.map(n => B[n]));
-  const skin = (geo, mat, parts, soft) => { // parts: [뼈, x부호(0=양쪽), 캡슐...], soft: 가운데가 이어진 옷은 양쪽 다리의 힘을 부드럽게 나눈다
+  const skin = (geo, mat, parts, soft) => { // parts: [뼈, x부호(0=양쪽), 캡슐...], soft: 가운데가 이어진 옷은 뼈의 힘을 넓게 번지게 하고, 가랑이에서는 양쪽 다리의 힘을 부드럽게 나눈다
     const bone = parts.map(q => names.indexOf(q[0])), W = new Float64Array(parts.length); let p, si, sw;
     for (let turn = 0; turn < 4; turn++) later(geo, () => { // 점이 많아서 넷으로 나눠 계산한다
       if (!turn) { p = geo.attributes.position; si = new Uint16Array(p.count * 4); sw = new Float32Array(p.count * 4); }
       for (let i = turn; i < p.count; i += 4) {
-        const pin = geo.userData.pin?.(i), x = pin ? pin[0] : p.getX(i), y = pin ? pin[1] : p.getY(i), z = pin ? pin[2] : p.getZ(i); let sum = 0;
-        for (let k = 0; k < W.length; k++) { const q = parts[k], s = q[1]; W[k] = (soft && s ? ss(-.3, .3, s * x) : s * x < -.02 ? 0 : 1) * exp(-max(cap(s ? s * x : x, y, z, q[2], q[3], q[4], q[5], q[6], q[7], q[8], q[9]) + .4, 0) / .13) + 1e-9; }
+        const pin = geo.userData.pin?.(i), x = pin ? pin[0] : p.getX(i), y = pin ? pin[1] : p.getY(i), z = pin ? pin[2] : p.getZ(i), r = .02 + .5 * ss(-12.6, -11.4, y); let sum = 0;
+        for (let k = 0; k < W.length; k++) { const q = parts[k], s = q[1]; W[k] = (soft && s ? ss(-r, r, s * x) : s * x < -.02 ? 0 : 1) * exp(-max(cap(s ? s * x : x, y, z, q[2], q[3], q[4], q[5], q[6], q[7], q[8], q[9]) + .4, 0) / (soft ? .25 : .13)) + 1e-9; }
         for (let k = 0; k < min(4, W.length); k++) { let m = 0; for (let j = 1; j < W.length; j++) if (W[j] > W[m]) m = j; si[i * 4 + k] = bone[m]; sum += sw[i * 4 + k] = W[m]; W[m] = -1; } // 가장 가까운 뼈 넷
         for (let k = 0; k < 4; k++) sw[i * 4 + k] /= sum;
       }
@@ -1175,7 +1175,7 @@ function buildBunny() {
   const body = (x, y, z) => { // 목부터 발목까지 한 벌. 배와 엉덩이는 넉넉하고 가랑이는 무릎 위까지 내려온다
     const ax = abs(x), near = (q, r) => exp(-((q / r) ** 2));
     let d = smin(core(x, y, z) - mix(.01, .4, ss(-2.3, -6.6, y)), smin(smin(cap(ax, y, z, .76, -8.2, -.15, .92, -11.9, -.05, 1.12, 1), cap(ax, y, z, .92, -11.9, -.05, .82, -14.7, -.16, 1, .66), .3), cap(x, y, z, 0, -7.6, -.12, 0, -11, -.05, 1.12, .98), .5), .6);
-    d = smax(d, mix(-.7, .07, ss(-11, -12.1, y)) - ax, .25);
+    d = smax(d, mix(-.7, .07, ss(-11, -12.1, y - .5 * (z + .05) ** 2)) - ax, .4); // 두 다리 사이는 앞뒤로 둥글게 판다
     if (abs(d) < .3) { // 골반에서 늘어진 주름, 세로 주름, 발목에 모인 주름
       const w = noise(x * .9 + 2, y * .7, z * .9) * 1.6, front = ss(.1, .4, z);
       d -= y < -13 ? .06 * sin(y * 8 + z * 2 + w * 2) * near(y + 14.3, .7) + .03 * sin(atan2(z + .16, ax - .8) * 9) * near(y + 15.1, .3) : .05 * sin((y - ax * ax * .8) * 5 + w) * near(y + 10.1, 1.4) + .05 * sin(x * 5.2 + y * .7 + w * 2.2) * ss(.35, .7, ax) * ss(-3.2, -5.5, y) * ss(-11, -8, y);
