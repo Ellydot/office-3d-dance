@@ -630,17 +630,19 @@ const chestPrint = canvasTex(1024, 1024, (c, w, h) => {
   const p = new Path2D('M300 300 C360 350 520 270 640 285 C680 330 620 350 590 400 C640 430 690 410 700 350 C720 280 780 300 830 330 C770 350 760 420 735 480 C720 560 800 640 730 770 C700 850 600 800 560 850 C500 880 380 860 330 830 C380 700 330 560 365 440 C330 400 300 360 300 300 Z M455 470 L420 740 L520 740 Z M560 520 C640 540 650 610 570 620 Z M570 670 C680 680 670 760 580 750 Z');
   c.fillStyle = '#7c6b58'; c.fill(p, 'evenodd'); c.lineJoin = 'round'; c.strokeStyle = '#5b4c3d'; c.lineWidth = 11; c.stroke(p); c.strokeStyle = '#a8967f'; c.lineWidth = 3; c.setLineDash([9, 6]); c.stroke(p);
 });
-const uPrint = { value: 1 }, uDaily = { value: 0 }, uBelly = { value: 0 };
+// 앞섶: 가운데 두 줄 박음질. 앉은 몸과 선 몸이 같이 쓴다
+const PLACKET = on => `if (${on} > .5) { float q = abs(vRest.x) - .27, f = step(.1, vRest.z) * step(-10.92, vRest.y); diffuseColor.rgb *= 1. - (.2 * smoothstep(.028, .006, abs(q)) + .07 * step(0., q) * smoothstep(.16, 0., q)) * f; }`;
+const uPrint = { value: 1 }, uDaily = { value: 0 }, uFlap = { value: 0 };
 shirtMat.onBeforeCompile = q => {
-  Object.assign(q.uniforms, { uPrint, uDaily, uBelly, uChest: { value: chestPrint }, uBack: { value: backPrint }, uFront: { value: frontPrint } });
+  Object.assign(q.uniforms, { uPrint, uDaily, uFlap, uChest: { value: chestPrint }, uBack: { value: backPrint }, uFront: { value: frontPrint } });
   q.vertexShader = q.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vRest;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = position;');
   q.fragmentShader = q.fragmentShader.replace('#include <common>', `#include <common>
-varying vec3 vRest; uniform float uPrint, uDaily, uBelly; uniform sampler2D uBack, uFront, uChest;
+varying vec3 vRest; uniform float uPrint, uDaily, uFlap; uniform sampler2D uBack, uFront, uChest;
 vec4 printAt(sampler2D m, vec2 uv, float on) { vec4 t = texture2D(m, uv); vec2 e = step(vec2(0.), uv) * step(uv, vec2(1.)); return vec4(t.rgb, t.a * e.x * e.y * on * uPrint); }`)
     .replace('#include <map_fragment>', `#include <map_fragment>
 { vec4 a = printAt(uBack, vec2((.75 - vRest.x) / 1.5, (vRest.y + 4.9) / 1.15), step(vRest.z, -.25)), b = printAt(uFront, vec2((vRest.x - .2) / 1.02, (vRest.y + 7.15) / 1.4), step(0., vRest.z) * step(vRest.z, 1.5));
 diffuseColor.rgb = mix(mix(diffuseColor.rgb, a.rgb, a.a * .94), b.rgb, b.a * .94);
-if (uBelly > .5) { float q = length(vec2(vRest.x / .86, (vRest.y + 5.75) / 1.45)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1., .93, .84), smoothstep(1.02, .98, q) * step(.2, vRest.z) * step(vRest.z, 2.4)); }
+${PLACKET('uFlap')}
 if (uDaily > .5) { vec2 u = vec2((vRest.x + 1.2) / 2.4, (vRest.y + 6.75) / 2.4), e = step(vec2(0.), u) * step(u, vec2(1.)); vec4 k = texture2D(uChest, u); diffuseColor.rgb = mix(diffuseColor.rgb, k.rgb, k.a * e.x * e.y * step(0., vRest.z) * step(vRest.z, 1.5) * .92);
   float seam = abs(abs(vRest.x) - 1.28 - (vRest.y + 2.9) * .12); diffuseColor.rgb *= 1. - .35 * step(-3.9, vRest.y) * smoothstep(.02, .008, abs(seam - .022)); }
 float hem = min(abs(vRest.y + 7.68), abs(vRest.y + 7.74)); diffuseColor.rgb *= 1. - .3 * smoothstep(.02, .006, hem) * step(.3, fract(atan(vRest.x, vRest.z) * 26.)); }`);
@@ -679,7 +681,7 @@ const handSDF = (x, y, z) => {
   let t = cap(x, y, z, -.24, -.02, .25, -.5, -.06, .68, .13, .1); t = smin(t, cap(x, y, z, -.5, -.06, .68, -.47, -.15, 1.0, .095, .07), .05);
   return smin(d, t, .1);
 };
-const handGeo = mesh(handSDF, [-.75, -.4, -.7], [.6, .4, 1.85], .022), handMat = bodySkinMat;
+const handGeo = mesh(handSDF, [-.75, -.4, -.7], [.6, .4, 1.85], .022), handMat = bodySkinMat; handGeo.name = 'hand'; // 이름표를 보고 춤마다 손 모양을 갈아 끼운다 (handShape)
 const hands = [];
 for (const s of [-1, 1]) {
   const g = new THREE.Group(); g.position.set(s * WR[0], WR[1], WR[2]); g.lookAt(g.position.clone().multiplyScalar(2).sub(new THREE.Vector3(s * EL[0], EL[1], EL[2]))); body.add(g);
@@ -746,24 +748,64 @@ const crown = new THREE.Group(); crown.position.set(0, .86, -.14); crown.rotatio
 { const N = 160, g = new THREE.CylinderGeometry(.88, .8, 1, N, 1, true).translate(0, .5, 0), p = g.attributes.position; for (let i = 0; i <= N; i++) p.setY(i, .34 + .42 * abs(1 - (i / N * 8 % 1) * 2)); g.computeVertexNormals(); add(g, Object.assign(gold.clone(), { side: THREE.DoubleSide }), crown);
   add(new THREE.TorusGeometry(.81, .06, 12, 64).rotateX(PI / 2), gold, crown); add(new THREE.SphereGeometry(.76, 32, 16, 0, PI * 2, 0, PI / 2).scale(1, .6, 1), std('#ff7fb6', .8), crown);
   for (let i = 0; i < 8; i++) { const a = i / 8 * PI * 2; add(new THREE.SphereGeometry(.085, 16, 12), gold, crown, [sin(a) * .88, .8, cos(a) * .88]); add(new THREE.SphereGeometry(.075, 16, 12), std(i % 2 ? '#ff5fa2' : '#8fe3d0', .1), crown, [sin(a + PI / 8) * .84, .2, cos(a + PI / 8) * .84]); } }
-/* ───────── 몽실토끼 잠옷 (직접 디자인): 연보라 몸, 크림색 배, 한쪽 귀가 접힌 후드, 솜꼬리 ───────── */
-const BUNNY = { shirt: new THREE.Color('#b4a0e6'), rib: new THREE.Color('#fff0dc') }, bunnyMat = cloth('#b4a0e6', { bumpScale: .9, sheen: .5 }), bunnyIn = cloth('#ffc9b8', { bumpScale: .3 });
-let earGeo = null;
-const bunnyEars = () => { // 원점은 정수리. 왼쪽 귀는 서고 오른쪽 귀는 중간에서 접힌다
-  const g = new THREE.Group(), flat = (x, y, z, r) => smin(cap(x, y, z / .5, 0, -.2, 0, .12, .75, 0, .2 + r, .34 + r), cap(x, y, z / .5, .12, .75, 0, .16, 1.55, 0, .34 + r, .17 + r), .1) * .6;
-  const bent = (x, y, z, r) => smin(cap(x, y, z / .55, 0, -.2, 0, .14, .75, 0, .2 + r, .32 + r), cap(x, y, z / .55, .14, .75, 0, .95, .5, .3, .32 + r, .17 + r), .12) * .6;
-  earGeo ??= [flat, bent].map(f => [mesh((x, y, z) => f(x, y, z, 0), [-.6, -.6, -.5], [1.4, 2, .6], .04), mesh((x, y, z) => smax(f(x, y, z - .07, -.12), .02 - z, .03), [-.6, -.6, -.5], [1.4, 2, .6], .04)]);
-  for (const [s, k] of [[1, 0], [-1, 1]]) { const e = new THREE.Group(); e.position.x = s * .42; e.scale.x = s; e.rotation.z = -s * .1; g.add(e); add(earGeo[k][0], bunnyMat, e); add(earGeo[k][1], bunnyIn, e); } return g;
+/* ───────── 몽실토끼 잠옷 (치이카와 토끼 잠옷 모양 ©nagano / chiikawa committee): 연노랑 통옷, 얼굴을 수놓은 후드, 곧은 두 귀, 단추 앞섶, 그림 주머니, 맨발 ───────── */
+const BUNNY = { shirt: new THREE.Color('#fff0c6'), rib: new THREE.Color('#fff4e0') }, bunnyMat = cloth('#fff0c6', { bumpScale: .9, sheen: .5 }), bunnyIn = cloth('#ffb3dd', { bumpScale: .3 }), bunnyNeck = cloth('#fff0c6', { side: THREE.DoubleSide, bumpScale: .4 }), studMat = std('#f6dfa2', .45);
+const onto = (f, x, y, z = 2.6) => { for (let i = 0, d; i < 90 && (d = f(x, y, z)) > .002; i++) z -= d * .7; return z; }; // 앞에서 옷 표면까지
+const patch = (N, M, fn, map) => { const g = new THREE.PlaneGeometry(1, 1, N, M), p = g.attributes.position, uv = g.attributes.uv; // 표면을 따라 붙는 자수
+  slowly(g, (function* () { for (let i = 0; i < p.count; i++) { p.setXYZ(i, ...fn(uv.getX(i), uv.getY(i))); if (i % 60 === 0) yield; } g.computeVertexNormals(); p.needsUpdate = true; })());
+  return [g, std('#fff', .8, { map, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 })]; };
+let studGeo = null;
+const studs = (f, ys) => { studGeo ??= fuse([[new THREE.TorusGeometry(.095, .03, 8, 20), new THREE.Matrix4()], [new THREE.CylinderGeometry(.1, .1, .035, 20).rotateX(PI / 2), new THREE.Matrix4()]]); // 천과 같은 색 단추
+  const g = new THREE.BufferGeometry(), at = []; g.userData.pin = i => at[i / (g.attributes.position.count / ys.length) | 0]; // pin: 단추 하나가 늘어나지 않고 통째로 천을 따라간다
+  return slowly(g, (function* () { const list = []; for (const y of ys) { const z = onto(f, 0, y), n = grad(f, 0, y, z, .03); at.push([0, y, z]); list.push([studGeo, new THREE.Matrix4().lookAt(new THREE.Vector3(...n), new THREE.Vector3(), new THREE.Vector3(0, 1, 0)).setPosition(0, y + n[1] * .015, z + n[2] * .015)]); yield; } fuse(list, g); })()); };
+const hoodOut = (x, y, z) => { // 정수리는 높고 아래로 갈수록 넓어져 어깨에 얹힌다
+  const d = smin(ell(x, y, z, 0, .2, -.14, 1.4, 1.5, 1.46), cap(x, y, z / .8, 0, -.7, -.45, 0, -1.7, -.95, 1.2, 1.26) * .85, .5);
+  return abs(d) > .35 || abs(x) < .5 || y > -.2 ? d : d - .035 * ss(-.2, -1.2, y) * sin(atan2(x, z + .4) * 7 + noise(x * 1.5, y * 1.2, z * 1.5) * 2.5) * ss(.5, 1, abs(x)); };
+const hoodHole = (x, y) => smin((hypot(x / (.88 - .2 * ss(-.2, .7, y)), (y + .5) / 1.14) - 1) * .86, cap(x, y, 0, 0, -1.3, 0, 0, -2.5, 0, .36, .12), .3); // 얼굴 구멍: 이마는 좁고 뺨은 넓고 목은 V자
+const hoodFace = () => canvasTex(1024, 640, (c, w, h) => { // 1 = 약 10cm, 원점은 두 눈 사이
+  const oval = (x, y, a, b, col, r = 0) => { c.fillStyle = col; c.beginPath(); c.ellipse(x, y, a, b, r, 0, 7); c.fill(); }, path = (lw, ...p) => { c.lineWidth = lw; c.beginPath(); c.moveTo(p[0], p[1]); p.length > 6 ? c.bezierCurveTo(...p.slice(2)) : c.quadraticCurveTo(...p.slice(2)); c.stroke(); };
+  c.translate(w / 2, h * .447); c.scale(w / 2.1, -w / 2.1); c.lineCap = 'round'; c.strokeStyle = '#1c1a1d';
+  for (const s of [-1, 1]) {
+    oval(s * .73, -.47, .2, .125, '#ffc3e3'); for (let i = 0; i < 4; i++) path(.036, s * (.615 + i * .083), -.535, s * (.59 + i * .083), -.48, s * (.57 + i * .083), -.405);
+    path(.028, s * .57, .43, s * .82, .37, s * .87, -.08); oval(s * .44, 0, .185, .155, '#1c1a1d', s * -.15); oval(s * .44 - .015, .058, .082, .048, '#fff'); oval(s * .44 + .01, -.072, .06, .034, '#fff');
+    path(.046, s * .235, -.205, s * .19, -.335, s * .05, -.355, 0, -.27);
+  }
+  c.fillStyle = '#1c1a1d'; c.beginPath(); c.moveTo(-.06, -.2); c.quadraticCurveTo(0, -.185, .06, -.2); c.lineTo(.02, -.28); c.lineTo(-.02, -.28); c.fill(); path(.024, -.06, -.415, 0, -.45, .055, -.43);
+  c.globalCompositeOperation = 'source-atop'; c.strokeStyle = '#ffffff30'; c.lineWidth = .006; for (let i = -1.6; i < 1.6; i += .022) { c.beginPath(); c.moveTo(i, -.75); c.lineTo(i + .5, .6); c.stroke(); } // 실 결
+});
+const earOut = (x, y, z) => cap(x, y, z / .5, 0, -.3, 0, 0, 1.34, 0, .24, .25) * .6; // 곧고 납작한 귀
+let bunnyKit = null, hood = null, seatStuds = [];
+const bunnyParts = () => bunnyKit ??= {
+  hood: mesh((x, y, z) => { const o = hoodOut(x, y, z); return smax(smax(smax(o, -(o + .1), .03), -max(hoodHole(x, y), .02 - z), .05), -2.02 - y, .05); }, [-1.723, -2.217, -2.229], [1.7, 1.9, 1.5], .05),
+  hem: mesh((x, y, z) => max(hypot(hoodOut(x, y, z) + .04, hoodHole(x, y)) - .07, .02 - z, -2.02 - y), [-1.2, -2.2, -.1], [1.2, .9, 1.5], .035),
+  ear: mesh(earOut, [-.4, -.7, -.3], [.4, 1.8, .3], .035),
+  pink: mesh((x, y, z) => max(smax(earOut(x, y, z) - .022, cap(x, y, 0, 0, -.4, 0, 0, 1.06, 0, .125, .14), .02), .02 - z), [-.2, -.6, 0], [.2, 1.3, .25], .025),
+  foot: mesh((x, y, z) => { // 왼쪽 맨발. 엄지발가락이 안쪽(-x)
+    let d = smin(smin(ell(x, y, z, 0, .2, -.3, .29, .32, .36), cap(x, y, z, 0, .28, -.22, -.05, .09, .8, .26, .19), .2), smin(ell(x, y, z, .02, .05, .72, .4, .17, .42), cap(x, y, z, 0, .3, -.24, 0, 1.1, -.2, .24, .3), .15), .15), t = 9;
+    for (let i = 0; i < 5; i++) { const q = -.24 + i * .145 - .01 * i * i + (i ? .04 : 0), r = i ? .092 - i * .006 : .125; t = min(t, cap(x, y, z, q * .9, .03, .95 - i * i * .012, q, .015, 1.36 - i * i * .02 + (i === 1 ? .02 : 0), r, r * .92)); }
+    return smax(smin(d, t, .06), -y - .1, .04); }, [-.6, -.3, -.8], [.6, 1.5, 1.7], .035)
 };
-let hoodGeo = null;
 const bunnyHood = () => {
-  const g = new THREE.Group(), face = (x, y) => (hypot(x / .9, (y + .2) / 1) - 1) * .9;
-  hoodGeo ??= [mesh((x, y, z) => { const o = smin(ell(x, y, z, 0, .12, -.16, 1.36, 1.34, 1.42), cap(x, y, z, 0, -1.0, -.25, 0, -1.6, -.3, .98, .9), .3); return smax(smax(smax(o, -(o + .13), .03), -max(face(x, y), .15 - z), .06), -1.75 - y, .05); }, [-1.6, -2, -1.8], [1.6, 1.7, 1.5], .05),
-    mesh((x, y, z) => { const o = smin(ell(x, y, z, 0, .12, -.16, 1.36, 1.34, 1.42), cap(x, y, z, 0, -1.0, -.25, 0, -1.6, -.3, .98, .9), .3); return max(hypot(o + .03, face(x, y)) - .1, .1 - z); }, [-1.6, -2, 0], [1.6, 1.7, 1.6], .045)];
-  add(hoodGeo[0], bunnyMat, g); add(hoodGeo[1], cloth('#fff0dc', { bumpScale: 1.2 }), g); const e = bunnyEars(); e.position.set(0, 1.32, -.2); g.add(e); g.visible = false; return g;
+  const g = new THREE.Group(), k = bunnyParts(); add(k.hood, bunnyMat, g); add(k.hem, bunnyMat, g);
+  for (const s of [-1, 1]) { const e = new THREE.Group(); e.position.set(s * .4, 1.6, .1); e.rotation.set(-.06, 0, -s * .16); g.add(e); add(k.ear, bunnyMat, e); add(k.pink, bunnyIn, e); }
+  const F = .652, face = add(...patch(56, 36, (u, v) => { // 눈 사이를 중심으로 둥근 후드 위에 펴 붙인다
+    const X = (u - .5) * 2.1, Y = (v - .5) * 1.3125, a = hypot(X, Y) / 1.46, b = atan2(Y, X), p = sin(a) * cos(b), q = sin(a) * sin(b), r = cos(a), D = [p, q * cos(F) + r * sin(F), r * cos(F) - q * sin(F)]; let t = 2.4; for (let i = 0, d; i < 60 && (d = hoodOut(D[0] * t, .2 + D[1] * t, D[2] * t - .14)) > .012; i++) t -= (d - .008) * .8; return [D[0] * t, .2 + D[1] * t, D[2] * t - .14];
+  }, hoodFace()), g); face.castShadow = false; g.visible = false; return g;
 };
-let hood = null; const seatMats = seatWear.map(m => m.material);
-function setBunny(on) { if (on && !hood) { hood = bunnyHood(); H.add(hood); } if (hood) hood.visible = on; uBelly.value = +on; seatWear.forEach((m, i) => { m.material = on ? bunnyMat : seatMats[i]; }); neckwear[1].visible = !on; if (on) neckwear[0].visible = false; }
+const seatMats = seatWear.map(m => m.material);
+const hairIn = { g: H.getObjectByName('naturalHair').geometry }; // 후드를 쓰면 얼굴 구멍으로 보이는 앞머리만 그린다. 나머지는 가려지는데도 가는 머리끝이 후드 밖에 점처럼 비친다
+function tuckHair(on) {
+  const h = hairIn; if (h.front) return h.g.setIndex(on ? h.front : h.all); if (!on || h.all) return;
+  h.all = h.g.index; jobs.push({ run: (function* () {
+    const p = h.g.attributes.position, a = h.all.array, see = new Uint8Array(p.count), I = []; for (let i = 0; i < p.count; i++) { see[i] = +(p.getZ(i) > .05 && hoodHole(p.getX(i), p.getY(i)) < .4); if (i % 9000 === 0) yield; }
+    for (let i = 0; i < a.length; i += 3) { if (see[a[i]] && see[a[i + 1]] && see[a[i + 2]]) I.push(a[i], a[i + 1], a[i + 2]); if (i % 90000 === 0) yield; } h.front = new THREE.BufferAttribute(new a.constructor(I), 1); tuckHair(hood.visible);
+  })() });
+}
+function setBunny(on) {
+  if (on && !hood) { hood = bunnyHood(); H.add(hood); seatStuds = [add(neckwear[1].geometry, bunnyNeck, collar), add(studs(shirtSDF, [-2.75, -3.95, -5.15]), studMat, collar)]; }
+  tuckHair(on); if (hood) hood.visible = on; for (const m of seatStuds) m.visible = on; uFlap.value = +on; neckwear[1].visible = !on; if (on) neckwear[0].visible = false;
+  seatWear.forEach((m, i) => { m.material = !on ? seatMats[i] : i ? bodySkinMat : bunnyMat; if (i) { m.geometry = on ? bunnyKit.foot : shoe; m.scale.x = on ? [0, -1, 1][i] : 1; } });
+}
 /* ───────── 발레리나: 흰 레오타드, 튀튀, 흰 타이즈, 은색 왕관 ───────── */
 let balletKit;
 const balletMats = () => balletKit ??= {
@@ -1030,16 +1072,17 @@ function buildStand(o = {}) {
   }
   root.updateMatrixWorld(true);
   const names = Object.keys(B), skel = new THREE.Skeleton(names.map(n => B[n]));
-  const skin = (geo, mat, parts) => { // parts: [뼈, x부호(0=양쪽), 캡슐...]
-    later(geo, () => {
-      const p = geo.attributes.position, si = new Uint16Array(p.count * 4), sw = new Float32Array(p.count * 4), bone = parts.map(q => names.indexOf(q[0])), W = new Float64Array(parts.length);
-      for (let i = 0; i < p.count; i++) {
-        const x = p.getX(i), y = p.getY(i), z = p.getZ(i); let sum = 0;
-        for (let k = 0; k < W.length; k++) { const q = parts[k], s = q[1]; W[k] = s * x < -.05 ? 0 : exp(-max(cap(s ? s * x : x, y, z, q[2], q[3], q[4], q[5], q[6], q[7], q[8], q[9]) + .4, 0) / .13) + 1e-9; }
+  const skin = (geo, mat, parts, soft) => { // parts: [뼈, x부호(0=양쪽), 캡슐...], soft: 가운데가 이어진 옷은 양쪽 다리의 힘을 부드럽게 나눈다
+    const bone = parts.map(q => names.indexOf(q[0])), W = new Float64Array(parts.length); let p, si, sw;
+    for (let turn = 0; turn < 4; turn++) later(geo, () => { // 점이 많아서 넷으로 나눠 계산한다
+      if (!turn) { p = geo.attributes.position; si = new Uint16Array(p.count * 4); sw = new Float32Array(p.count * 4); }
+      for (let i = turn; i < p.count; i += 4) {
+        const pin = geo.userData.pin?.(i), x = pin ? pin[0] : p.getX(i), y = pin ? pin[1] : p.getY(i), z = pin ? pin[2] : p.getZ(i); let sum = 0;
+        for (let k = 0; k < W.length; k++) { const q = parts[k], s = q[1]; W[k] = (soft && s ? ss(-.3, .3, s * x) : s * x < -.02 ? 0 : 1) * exp(-max(cap(s ? s * x : x, y, z, q[2], q[3], q[4], q[5], q[6], q[7], q[8], q[9]) + .4, 0) / .13) + 1e-9; }
         for (let k = 0; k < min(4, W.length); k++) { let m = 0; for (let j = 1; j < W.length; j++) if (W[j] > W[m]) m = j; si[i * 4 + k] = bone[m]; sum += sw[i * 4 + k] = W[m]; W[m] = -1; } // 가장 가까운 뼈 넷
         for (let k = 0; k < 4; k++) sw[i * 4 + k] /= sum;
       }
-      geo.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4)); geo.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));
+      if (turn === 3) { geo.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4)); geo.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4)); }
     });
     const m = new THREE.SkinnedMesh(geo, mat); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; root.add(m); m.bind(skel, new THREE.Matrix4());
   };
@@ -1048,7 +1091,8 @@ function buildStand(o = {}) {
   const WEIGHT = { torso: [['hips', 0, 0, -8, -.2, 0, -6.7, -.2, 1.25 + bulk], ['chest', 0, 0, -5.4, -.2, 0, -2.6, -.2, 1.2 + bulk]], sleeve: [...both('arm', ...S, ...E, .5, .43), ...both('elbow', ...E, ...W, .43, .31)],
     top: [['hips', 0, 0, -8, -.2, 0, -6.7, -.2, 1.25 + bulk], ['chest', 0, 0, -5.4, -.2, 0, -2.6, -.2, 1.2 + bulk], ...both('arm', ...S, ...E, .5, .43), ...both('elbow', ...E, ...W, .43, .31)],
     legs: [['hips', 0, -.4, -7.5, -.2, .4, -7.5, -.2, .8], ...both('leg', ...HP, ...K, .64, .6), ...both('knee', ...K, ...A, .6, .6)] };
-  for (const [geo, mat, part] of o.meshes ?? suit()) skin(geo.attributes.uv ? geo : setUV(geo, clothUV), mat, WEIGHT[part]);
+  WEIGHT.onesie = [WEIGHT.torso[0], ['hips', 0, 0, -8, -.15, 0, -11, -.1, .85, .7], WEIGHT.torso[1], ...WEIGHT.legs.slice(1)]; // 통옷: 가랑이 천은 골반에 매달려 늘어진다
+  for (const [geo, mat, part] of o.meshes ?? suit()) skin(geo.attributes.uv ? geo : setUV(geo, clothUV), mat, WEIGHT[part], part === 'onesie');
   const hang = (o, n) => { o.position.x -= P[n][0]; o.position.y -= P[n][1]; o.position.z -= P[n][2]; B[n].add(o); };
   for (const m of o.neckwear ?? neckwear) hang(m.clone(), 'chest');
   for (const [m, n] of o.extra ?? []) hang(m, n);
@@ -1119,12 +1163,32 @@ function buildFairy(tall = false) {
 }
 
 /* ───────── 도련님 복장: 흰 예복, 핑크 망토, 왕관 ───────── */
+const pocketArt = () => canvasTex(512, 560, (c, w, h) => { // 주머니 박음질과 노란 막대 그림
+  c.lineJoin = 'round'; c.strokeStyle = '#d3b672'; c.lineWidth = 5; c.beginPath(); c.roundRect(14, 14, w - 28, h - 28, [6, 6, 70, 70]); c.stroke(); c.setLineDash([13, 8]); c.lineWidth = 3; c.beginPath(); c.roundRect(30, 74, w - 60, h - 104, [4, 4, 56, 56]); c.stroke(); c.setLineDash([]);
+  const at = (a, b) => { c.beginPath(); for (let i = 0; i <= 20; i++) { const t = mix(a, b, i / 20), u = 1 - t; c.lineTo((u * u * u * .2 + 3 * u * u * t * .27 + 3 * u * t * t * .34 + t * t * t * .6) * w, (u * u * u * .13 + 3 * u * u * t * .42 + 3 * u * t * t * .74 + t * t * t * .9) * h); } };
+  const run = (a, b, lw, col, end = 'butt') => { c.lineCap = end; c.lineWidth = lw; c.strokeStyle = col; at(a, b); c.stroke(); };
+  run(0, 1, 74, '#2a2724', 'round'); run(0, 1, 54, '#ffe04d', 'round'); run(0, .13, 54, '#fffdf6', 'round'); run(.9, 1, 54, '#fffdf6', 'round'); run(.13, .15, 60, '#2a2724'); c.lineWidth = 4; c.strokeStyle = '#6b5a1e'; c.beginPath(); c.arc(w * .247, h * .335, 15, 0, 6); c.moveTo(w * .235, h * .325); c.lineTo(w * .26, h * .345); c.stroke();
+});
+let bunnyFront = null;
 function buildBunny() {
-  const trunk = (x, y, z) => core(x, y, z) - .16 * ss(-2.8, -4, y);
-  const legs = () => mesh((x, y, z) => { const ax = abs(x); let d = smin(smin(cap(ax, y, z, HP[0], HP[1], HP[2], .72, -11.9, -.05, .68, .62), cap(ax, y, z, .72, -11.9, -.05, .8, -14.9, -.15, .62, .6), .15), ell(x, y, z, 0, -7.6, -.2, 1.26, 1, .92), .25);
-    d = smax(d, mix(-.5, .04, ss(-8.9, -9.5, y)) - ax, .07); d -= .05 * sin(y * 6 + ax * 3) * line(y + 14.7, .6); return smax(d, -15.5 - y, .1); }, [-2.2, -15.8, -1.6], [2.2, -6.2, 1.4], .055);
-  const tail = add(crumb(new THREE.SphereGeometry(.52, 28, 20), .08), furMat, new THREE.Group(), [0, -7.5, -1.25]), buttons = [-3.55, -4].map(y => { const b = add(new THREE.SphereGeometry(.12, 16, 12), std('#ffb84d', .35), new THREE.Group(), [0, y, frontOf(trunk, 0, y) + .02]); b.scale.z = .6; return [b, 'chest']; });
-  return buildStand({ meshes: suit({ trunk, arm: .12, pants: bunnyMat, cut: legs }), bulk: .08, neckwear: [], shoes: '#fff0dc', extra: [[tail, 'hips'], ...buttons] });
+  const pocket = (x, y) => rbox(x - 1.02, y + 7.75, 0, .56, .62, 1, .14);
+  const body = (x, y, z) => { // 목부터 발목까지 한 벌. 배와 엉덩이는 넉넉하고 가랑이는 무릎 위까지 내려온다
+    const ax = abs(x), near = (q, r) => exp(-((q / r) ** 2));
+    let d = smin(core(x, y, z) - mix(.01, .4, ss(-2.3, -6.6, y)), smin(smin(cap(ax, y, z, .76, -8.2, -.15, .92, -11.9, -.05, 1.12, 1), cap(ax, y, z, .92, -11.9, -.05, .82, -14.7, -.16, 1, .66), .3), cap(x, y, z, 0, -7.6, -.12, 0, -11, -.05, 1.12, .98), .5), .6);
+    d = smax(d, mix(-.7, .07, ss(-11, -12.1, y)) - ax, .25);
+    if (abs(d) < .3) { // 골반에서 늘어진 주름, 세로 주름, 발목에 모인 주름
+      const w = noise(x * .9 + 2, y * .7, z * .9) * 1.6, front = ss(.1, .4, z);
+      d -= y < -13 ? .06 * sin(y * 8 + z * 2 + w * 2) * near(y + 14.3, .7) + .03 * sin(atan2(z + .16, ax - .8) * 9) * near(y + 15.1, .3) : .05 * sin((y - ax * ax * .8) * 5 + w) * near(y + 10.1, 1.4) + .05 * sin(x * 5.2 + y * .7 + w * 2.2) * ss(.35, .7, ax) * ss(-3.2, -5.5, y) * ss(-11, -8, y);
+      if (front) d -= front * (.028 * ss(.3, .25, ax) * ss(-11, -10.9, y) + .03 * ss(.02, -.03, pocket(x, y))); // 앞섶과 주머니는 살짝 도드라진다
+    }
+    return smax(d, -cap(x, y, z, 0, -1.2, -.2, 0, -2.5, -.18, .56), .05);
+  };
+  const arms = (x, y, z) => { const ax = abs(x), w = noise(x * 1.2, y * .9, z * 1.2) * 2; return smin(cap(ax, y, z, S[0], S[1], S[2], E[0], E[1], E[2], .6, .7), cap(ax, y, z, E[0], E[1], E[2], 2.55, -6.8, .05, .7, .5), .2) - .05 * sin(y * 7 + z * 2 + w) * ss(-4, -5, y); }; // 손목에서 모이는 풍성한 소매
+  if (!bunnyFront) { bunnyFront = bunnyMat.clone(); bunnyFront.onBeforeCompile = q => { q.vertexShader = q.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vRest;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = position;'); q.fragmentShader = q.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vRest;').replace('#include <map_fragment>', '#include <map_fragment>\n' + PLACKET('1.')); }; }
+  const k = bunnyParts(), art = patch(20, 22, (u, v) => { const x = .46 + u * 1.12, y = -8.37 + v * 1.24, z = onto(body, x, y), n = grad(body, x, y, z, .03); return [x + n[0] * .012, y + n[1] * .012, z + n[2] * .012]; }, pocketArt());
+  const tail = add(crumb(new THREE.SphereGeometry(.42, 28, 20), .08), bunnyMat, new THREE.Group(), [0, -7.7, -1.62]);
+  return buildStand({ meshes: [[mesh(body, [-2.5, -15.7, -2.1], [2.5, -1.4, 1.7], .066), bunnyFront, 'onesie'], [mesh(arms, [-3.5, -7.7, -1.4], [3.5, -1.9, 1.2], .05), bunnyMat, 'sleeve'], [studs(body, [-2.62, -3.9, -5.2, -6.5, -7.8, -9.1, -10.35]), studMat, 'onesie'], [...art, 'onesie']],
+    neckwear: [new THREE.Mesh(neckwear[1].geometry, bunnyNeck)], hideShoes: true, extra: [[tail, 'hips'], ...[[1, 'L'], [-1, 'R']].map(([s, n]) => { const f = add(k.foot, bodySkinMat, new THREE.Group(), [s * A[0], -16, .05]); f.scale.x = s; return [f, 'foot' + n]; })] });
 }
 const buildDaily = () => buildStand({ meshes: suit({ trunk: (x, y, z) => core(x, y, z) - .1 * ss(-3, -4.2, y), arm: .08, pants: wideMat, cut: wideLegs }), neckwear: neckwear.slice(1), hideShoes: true, extra: [[1, 'L'], [-1, 'R']].map(([s, n]) => [sneaker(null, s * .82, -16, .1), 'foot' + n]) });
 function buildPrince() {
@@ -1141,6 +1205,22 @@ function buildPrince() {
 
 /* ───────── 허연구원님 (처음 부를 때 만든다) ───────── */
 const FRIEND = { jaw: 1, nose: 1.22, lip: 1.2, smile: .3, lidUp: .036, lidLow: .021, brow: .55 }, TALL = 183 / 168;
+// 춤 표의 h 로 고르는 손 모양: [검지, 중지, 약지, 새끼, 엄지]. 1 펴기, 0 접기, 2 붙여서 펴기
+const GRIP = { gun: [1, 0, 0, 0, 1], one: [1, 0, 0, 0, 0], fist: [0, 0, 0, 0, 0], four: [1, 1, 1, 1, 0], vee: [1, 1, 0, 0, 0], edge: [2, 2, 2, 2, 1] }, grips = {};
+const fingers = up => (x, y, z) => {
+  let d = cap(x, y, z, 0, 0, -.35, 0, 0, .1, .2, .22); d = smin(d, ell(x, y, z, 0, .02, .5, .39, .165, .49), .18);
+  for (let i = 0; i < 4; i++) { const X = (i - 1.5) * .2, a = .82 - abs(i - 1.2) * .04, l = [.88, 1, .95, .76][i], q = X * (up[i] > 1 ? .84 : 1.14);
+    const f = up[i] ? smin(cap(x, y, z, X, .04, a, (X + q) / 2, .07, a + .42 * l, .095, .088), cap(x, y, z, (X + q) / 2, .07, a + .42 * l, q, .02, a + .82 * l, .088, .068), .04) : smin(cap(x, y, z, X, .04, a, X * .95, -.1, a + .32, .1, .097), cap(x, y, z, X * .95, -.1, a + .32, X * .9, -.38, a + .05, .097, .088), .04);
+    d = smin(d, f, .045); }
+  const t = up[4] ? smin(cap(x, y, z, -.22, 0, .25, -.55, .02, .56, .14, .11), cap(x, y, z, -.55, .02, .56, -.95, .02, .66, .11, .075), .05) : smin(cap(x, y, z, -.24, -.03, .25, -.38, -.24, .66, .14, .115), cap(x, y, z, -.38, -.24, .66, -.02, up[1] ? -.24 : -.5, .92, .11, .085), .05); return smin(d, t, .08);
+};
+const gripGeo = n => grips[n] ??= (g => { later(g, () => { // 친구의 손톱 색을 같이 칠한다. 다른 사람은 색을 쓰지 않아 살색 그대로다
+  const p = g.attributes.position, c = []; for (let i = 0; i < p.count; i++) { const k = p.getZ(i) > 1.4 && p.getY(i) > .02 ? 1 : 0; c.push(mix(1, .06, k), mix(1, .1, k), mix(1, .3, k)); } g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); }); return g; })(mesh(fingers(GRIP[n]), [-1.15, -.75, -.7], [.62, .4, 1.85], .03));
+function handShape(a, want) { // 손 모양을 바꾼다. 미쿠는 손가락 뼈를 접고(curl), 나머지는 손을 갈아 끼운다. 아직 덜 빚었으면 편 손으로 둔다
+  if (a.shape === want) return; if (a.curl) { a.curl(want); a.shape = want; return; }
+  a.palms ??= ['L', 'R'].map(n => { const l = []; [a.B['wrist' + n]].flat()[0].traverse(o => { if (o.isMesh && o.geometry.name === 'hand') l.push([o, o.geometry]); }); return l; });
+  let done = true; a.palms.forEach((l, i) => { let g = GRIP[want?.[i]] && l.length ? gripGeo(want[i]) : null; if (g?.userData.todo) { done = false; g = null; } for (const [o, own] of l) o.geometry = g ?? own; }); if (done) a.shape = want;
+}
 const gunSDF = (x, y, z) => { // 검지는 앞으로, 엄지는 위로, 나머지는 접은 손
   let d = cap(x, y, z, 0, 0, -.35, 0, 0, .1, .2, .22); d = smin(d, ell(x, y, z, 0, .02, .5, .38, .17, .48), .18);
   d = smin(d, cap(x, y, z, -.28, .04, .8, -.3, .05, 1.62, .1, .072), .05);
@@ -1627,7 +1707,10 @@ async function loadMMD(files) {
       }
     } catch(e){console.warn('발레 머리 치수 확인: 기본값 사용',e);}
   }
-  return { root, mesh: m, B, hat, hairParts, hairVisibility, balletHeadFit, cloth: garments, white, extra: {}, k, skull: skullBone, file: base(model), arm: .42, leg: 3.8, blink: v => { if (morph !== undefined) m.morphTargetInfluences[morph] = v; } };
+  const FINGER = ['人指', '中指', '薬指', '小指'], curl = want => ['左', '右'].forEach((s, i) => { // 손가락 뼈를 접는다
+    const g = GRIP[want?.[i]] ?? [1, 1, 1, 1, 1], k = i ? 1 : -1; FINGER.forEach((n, j) => { for (const q of '１２３') { const b = bone(s + n + q); if (b) b.rotation.z = g[j] ? 0 : k * 1.3; } });
+    for (const [q, r] of [['１', .75], ['２', .5]]) { const b = bone(s + '親指' + q); if (b) b.rotation.set(0, g[4] ? 0 : k * r, g[4] ? 0 : k * r); } });
+  return { root, mesh: m, B, curl, hat, hairParts, hairVisibility, balletHeadFit, cloth: garments, white, extra: {}, k, skull: skullBone, file: base(model), arm: .42, leg: 3.8, blink: v => { if (morph !== undefined) m.morphTargetInfluences[morph] = v; } };
 }
 
 /* ───────── 동작 ───────── */
@@ -1645,6 +1728,11 @@ const ARMS = {
   veil: [.15, -.28, .95, -.9, .6, -.05], glee: [.08, -.87, .48, -.6, .77, .12],
   nib: [.44, -.42, .74, -.7, .67, .1],
   knee: [.42, -.85, .3, .25, -.6, .76], pray: [.08, -.88, .42, -.84, .45, .36], x: [.2, -.5, .8, -.75, .6, .25], rim: [.3, -.85, .45, -.15, -.12, 1], dip: [.4, -.72, .55, -.3, .05, .95], bite: [.62, -.42, .66, -.62, .62, .42], fan: [.5, -.6, .6, -.25, .95, .15],
+  // 2026 챌린지 춤에 쓰는 팔
+  xa: [-.37, -.71, .59, -.93, .36, .02], xb: [-.36, -.78, .52, -.93, .35, -.1], fanI: [.85, .12, .4, -.62, .8, 0], fanO: [.85, .12, .4, .05, .98, .18], mirror: [-.27, -.58, .76, -.46, .8, .37], flick: [.85, .15, .35, .35, .9, -.1], under: [.65, .15, .74, -.82, .28, .5],
+  push: [-.42, -.58, .7, -.3, .26, .92], pull: [-.24, -.86, -.45, -.18, .28, .94], swO: [-.21, -.97, .13, .25, .88, .4], swI: [.04, -.94, .34, -.79, .46, .41], over: [.72, .68, .12, -.55, .83, .05], reach: [-.51, -.33, .8, -.27, .21, .94],
+  clap: [-.03, -.97, .23, -.75, .36, .55], open: [-.16, -.98, .09, .23, .82, .52], grab: [.08, -.93, .36, -.41, .8, .44], toss: [.75, .5, .45, .7, .6, .4], poke: [.37, -.92, .1, -.71, .59, .38], flutter: [.45, -.8, .4, -.35, .35, .85],
+  whistle: [.11, -.33, .94, -.86, .48, .13], cup: [-.27, -.79, .55, -.44, .9, .03], flower: [-.39, -.67, .64, -.6, .8, .05], ear: [.51, -.38, .77, -.71, .7, .04], me: [.12, -.99, .06, -.66, .35, .66], gunUp: [-.12, -.05, 1, -.45, .55, .75], heart: [.59, -.68, .44, -.93, -.18, .33], ring: [.45, .84, .3, -.85, .5, .17], squat: [-.14, -.94, .32, .17, -.6, .78],
 };
 const BADCUT = [15.2, 20.2]; // 하이라이트(팔뚝을 얼굴 앞에서 허리까지 천천히 내리기)만 반복한다. [0, 20.2] 로 바꾸면 전체 안무
 // [초, 왼팔, 오른팔, { c 상체, n 고개, ry 몸 방향, x 좌우, L·R 다리 [굽힘, 벌림, 앞으로 들기] }]
@@ -1667,8 +1755,15 @@ const BAD = [
   [15.5, 'down', 'eye', { c: [0, .15, -.05], n: [.02, .05, .14], x: .15, slow: .3 }], [16.3, 'down', 'chin', { c: [-.03, .18, .05], n: [0, .05, .24], x: -.25, slow: .75 }], [17.1, 'down', 'ribs', { c: [-.05, .2, -.05], n: [-.02, .06, .32], x: .25, slow: .8 }], [18.1, 'down', 'waist', { c: [-.08, .2, .06], n: [-.04, .06, .38], x: -.2, slow: .95 }],
   [19, 'down', 'waist', { c: [-.02, .22, -.06], n: [-.02, .06, .4], x: .3, slow: .8 }], [19.8, 'down', 'waist', { c: [-.1, .2, .06], n: [-.05, .06, .42], x: -.2, slow: .7 }],
 ];
-const keys = l => l.map(([at, l, r, o = {}]) => ({ at, slow: o.slow ?? .2, v: [...ARMS[l], ...ARMS[r], ...(o.c ?? [0, 0, 0]), ...(o.n ?? [0, 0, 0]), o.x ?? 0, o.y ?? 0, o.ry ?? 0, ...[o.L, o.R].flatMap(([b, w, f, k] = [.16, .14]) => [b, w, f ?? 0, k ?? 0])] }));
-/* 챌린지 춤: { keys 자세표, len 한 바퀴(초), from 시작, sit 양반다리 }. 자세표에는 y(뛰는 높이), ry(몸 돌리기), 다리 네 번째 값(1이면 무릎을 펴고 찬다)도 쓸 수 있다 */
+const PALM = { in: [-1, 0, 0], out: [1, 0, 0], front: [0, 0, 1], back: [0, 0, -1], up: [0, 1, 0], down: [0, -1, 0], fan: [-.6, 0, .8] };
+const keys = l => l.map(([at, l, r, o = {}]) => ({ at, slow: o.slow ?? .2, h: o.h, v: [...ARMS[l], ...ARMS[r], ...(o.c ?? [0, 0, 0]), ...(o.n ?? [0, 0, 0]), o.x ?? 0, o.y ?? 0, o.ry ?? 0, ...[o.L, o.R].flatMap(([b, w, f, k, q] = [.16, .14]) => [b, w, f ?? 0, k ?? 0, q ?? 0]), ...[0, 1].flatMap(j => PALM[o.p?.[j]] ?? [0, 0, 0]), ...(o.f ?? [0, 0])] }));
+// 노래 빠르기(BPM)에 맞춘 춤: 초 대신 박으로 적는다. rep: 같은 동작 되풀이. feet: 발은 바닥에 붙이고 골반만 x 로 옮긴다 (w 벌림, b 굽힘, q 무릎 벌리기)
+const song = (bpm, beats, l) => ({ bpm, len: beats * 60 / bpm, keys: keys([...l].sort((a, b) => a[0] - b[0]).map(([at, ...r]) => [at * 60 / bpm, ...r])) });
+const rep = (at, gap, n, f) => Array.from({ length: n }, (_, i) => [at + i * gap, ...f(i, i % 2 ? -1 : 1)]);
+const feet = (x = 0, w = .16, b = .2, q = 0) => ({ x, L: [b, w - x / 8, 0, 0, q], R: [b, w + x / 8, 0, 0, q] });
+const oneUp = (x, side) => ({ x, L: side > 0 ? [.5, .3, .45] : [.2, .14], R: side > 0 ? [.2, .14] : [.5, .3, .45] }); // 한 발 들기 (1 왼발, -1 오른발)
+/* 챌린지 춤: { keys 자세표, len 한 바퀴(초), from 시작, sit 양반다리 }. 자세표에는 y(뛰는 높이), ry(몸 돌리기), 다리 네 번째 값(1이면 무릎을 펴고 찬다)과 다섯 번째 값(발은 그대로 두고 무릎만 + 벌리기 / - 모으기),
+   p [왼, 오른] 손바닥이 보는 쪽(PALM), f 손목을 손바닥 쪽으로 꺾기, h 손 모양(GRIP)도 쓸 수 있다 */
 const DANCES = {
   sulk: { len: 7, keys: keys([ // 삐지기: 팔짱 끼고 돌아서서 곁눈질하다가 흥! 하고 고개를 돌린다
     [0, 'fold', 'fold', { ry: -.75, c: [.03, 0, 0], n: [.08, .35, .05] }], [1, 'fold', 'fold', { ry: -.75, c: [.08, 0, .03], n: [.14, .5, .08], slow: .5 }], [2.6, 'fold', 'fold', { ry: -.75, c: [.05, 0, .02], n: [.1, .62, .1], slow: .4 }],
@@ -1688,78 +1783,90 @@ const DANCES = {
     [1.95, 'glee', 'glee', { c: [-.02, 0, .08], n: [-.1, 0, .16], slow: .3 }], [2.3, 'glee', 'glee', { c: [-.02, 0, -.08], n: [-.1, 0, -.16], slow: .3 }], [2.65, 'glee', 'glee', { c: [-.02, 0, .08], n: [-.1, 0, .16], slow: .3 }], [3, 'glee', 'glee', { c: [-.02, 0, -.08], n: [-.1, 0, -.16], slow: .3 }], [3.5, 'rim', 'rest', { c: [.1, 0, 0], n: [.15, -.05, 0], slow: .4 }],
   ]) },
   bad: { from: BADCUT[0], len: BADCUT[1] - BADCUT[0], palm: true, keys: keys(BAD.filter(([at]) => at >= BADCUT[0] && at < BADCUT[1])) },
-  neon: { len: 13, keys: keys([
-    [0, 'head', 'head', { c: [-.05, 0, .14], n: [0, 0, .15], x: .3, L: [.3, .3], R: [.2, .3] }], [.4, 'belly', 'chest', { c: [.2, -.35, -.12], n: [.15, -.4, -.1], x: -.3, L: [.35, .45], R: [.35, .45] }], [.9, 'belly', 'belly', { c: [0, .1, .1], x: .3, L: [.25, .45], R: [.45, .4] }], [1.35, 'belly', 'belly', { c: [0, -.1, -.1], x: -.3, L: [.45, .4], R: [.25, .45] }],
-    [1.75, 'mouth', 'belly', { c: [.05, .2, 0], x: .1, L: [.35, .4], R: [.35, .4] }], [2.15, 'high', 'chest', { c: [-.05, 0, -.15], n: [-.1, 0, -.1], x: .3, L: [.2, .4], R: [.5, .3] }], [2.75, 'high', 'belly', { c: [-.05, 0, .1], n: [-.1, 0, .1], x: -.2, L: [.5, .3], R: [.2, .4] }], [3.3, 'high', 'mouth', { c: [0, .15, -.12], x: .3, L: [.2, .4], R: [.5, .3] }],
-    [3.85, 'side', 'side', { c: [.1, 0, .05], L: [.3, .35], R: [.3, .35] }], [4.5, 'hip', 'hip', { c: [-.05, 0, -.08], x: .2, L: [.2, .35], R: [.35, .3] }], [4.9, 'chest', 'chest', { c: [.15, 0, 0], L: [.4, .35], R: [.4, .35] }], [5.25, 'point', 'chest', { c: [.1, -.2, 0], x: -.2, L: [.35, .4], R: [.35, .4] }], [5.6, 'chest', 'point', { c: [.1, .2, 0], x: .2, L: [.35, .4], R: [.35, .4] }],
-    [5.95, 'belly', 'belly', { c: [.2, 0, 0], L: [.6, .3], R: [.6, .3] }], [6.25, 'up', 'up', { c: [-.1, 0, 0], y: 1.2, slow: .15 }], [6.6, 'belly', 'belly', { c: [.55, 0, 0], n: [-.2, 0, 0], ry: 1, L: [.6, .25], R: [.6, .25] }], [7, 'belly', 'belly', { c: [-.15, 0, 0], n: [-.2, 0, 0], ry: 1, L: [.45, .25], R: [.45, .25] }], [7.35, 'belly', 'belly', { c: [.55, 0, 0], ry: 1, L: [.6, .25], R: [.6, .25] }],
-    [7.75, 'side', 'chest', { c: [.1, .1, -.2], ry: .2, x: .3, L: [.3, .5], R: [.6, .4] }], [8.1, 'knee', 'knee', { c: [.45, 0, .1], n: [-.3, 0, .15], L: [.95, .55], R: [.95, .55] }], [8.6, 'knee', 'knee', { c: [.35, .1, -.12], n: [-.2, 0, -.2], x: .3, L: [.9, .55], R: [1, .5] }], [9.1, 'knee', 'knee', { c: [.45, -.1, .12], n: [-.2, 0, .2], x: -.3, L: [1, .5], R: [.9, .55] }],
-    [9.6, 'belly', 'chest', { c: [.2, .3, 0], L: [.4, .3], R: [.4, .3] }], [10.1, 'wide', 'chest', { c: [-.15, .2, .15], n: [0, .1, 0], x: .3, R: [.05, .15, 1.35, .9], L: [.15, .15] }], [10.5, 'wide', 'wide', { c: [-.1, -.2, -.15], x: -.3, L: [.05, .15, 1.35, .9], R: [.15, .15] }], [10.9, 'chest', 'chest', { c: [.15, 0, 0], L: [.3, .3], R: [.3, .3] }],
-    [11.3, 'belly', 'belly', { c: [.1, 0, .1], x: .2, L: [.7, .7], R: [.7, .7] }], [11.8, 'mouth', 'mouth', { c: [.05, 0, -.1], x: -.2, L: [.65, .75], R: [.65, .75] }], [12.25, 'wide', 'wide', { c: [-.05, .2, 0], x: .4, L: [.3, .8], R: [.3, .5] }], [12.7, 'side', 'side', { L: [.2, .2], R: [.2, .2] }],
+  neon: { len: 15, bpm: 120, keys: keys([ // 네온: 몸을 기울이며 팔 열기 → 대각선 팔 → 낮게 숙였다가 높은 발차기와 외발 회전 → 넓은 런지 → 한 발로 버티기 → 무릎에 손 얹고 앉기
+    [0, 'side', 'side', { ...feet(0, .2, .15) }], [.5, 'low', 'side', { ...feet(.35, .24, .2), c: [0, .1, -.2], n: [0, .1, -.12] }], [1, 'low', 'low', { ...feet(-.35, .24, .2), c: [0, -.1, .2], n: [0, -.1, .12] }], [1.5, 'wide', 'wide', { ...feet(0, .3, .3), c: [-.06, 0, 0], n: [-.08, 0, 0] }],
+    [2, 'diag', 'belly', { ...feet(.4, .36, .25), c: [-.04, .1, -.2], n: [-.08, .15, -.12] }], [2.5, 'belly', 'diag', { ...feet(-.4, .36, .25), c: [-.04, -.1, .2], n: [-.08, -.15, .12] }], [3, 'diag', 'diag', { ...feet(.2, .4, .3), c: [-.1, 0, -.1], n: [-.12, 0, -.06] }], [3.5, 'chest', 'chest', { ...feet(0, .36, .4), c: [.12, 0, 0], n: [.12, -.7, 0], slow: .14 }], [3.8, 'chest', 'chest', { ...feet(0, .36, .4), c: [.1, 0, 0], n: [.05, .7, 0], slow: .14 }],
+    [4.5, 'back', 'low', { c: [.55, .2, -.1], n: [-.2, 0, 0], x: .3, L: [.75, .3], R: [.5, .6] }], [5, 'back', 'chest', { c: [.6, .1, 0], n: [-.25, 0, 0], L: [.8, .3], R: [.7, .35] }],
+    [5.45, 'wide', 'low', { c: [-.22, -.2, -.12], n: [.05, 0, 0], x: .2, L: [.1, .06], R: [.04, .5, 1.45, 1], slow: .22 }], [5.8, 'wide', 'low', { c: [-.2, .1, -.15], n: [.05, 0, 0], x: .2, L: [.08, .06], R: [.04, .75, 1.5, 1], slow: .2 }], [6.15, 'chest', 'wide', { c: [.05, .2, 0], x: .1, L: [.2, .1], R: [.25, .2] }],
+    [6.3, 'fold', 'fold', { c: [.04, .3, 0], n: [0, .5, 0], x: .1, L: [.12, .04], R: [.4, .1, .5], slow: .12 }], [7, 'fold', 'fold', { c: [.02, 0, 0], n: [0, .3, 0], x: .1, ry: 6.283, L: [.08, .04], R: [.45, .12, .6], slow: .68 }], [7.01, 'fold', 'fold', { c: [.02, 0, 0], x: .1, L: [.08, .04], R: [.45, .12, .6], slow: 0 }], [7.3, 'side', 'side', { ...feet(0, .3, .35), c: [.08, 0, 0], slow: .16 }],
+    [7.8, 'wide', 'chest', { c: [.1, .25, -.18], n: [0, .2, 0], x: .7, L: [.75, .3], R: [.02, .72] }], [8.5, 'chest', 'wide', { c: [.1, -.25, .18], n: [0, -.2, 0], x: -.7, L: [.02, .72], R: [.75, .3] }], [9.2, 'high', 'low', { c: [.05, .2, -.22], n: [-.05, .1, 0], x: .7, L: [.75, .3], R: [.02, .72] }], [9.9, 'low', 'high', { c: [.05, -.2, .22], n: [-.05, -.1, 0], x: -.7, L: [.02, .72], R: [.75, .3] }], [10.6, 'wide', 'wide', { ...feet(0, .5, .5), c: [.2, 0, 0], n: [-.1, 0, 0] }],
+    [11.2, 'high', 'wide', { c: [-.05, 0, -.16], n: [-.05, 0, -.08], x: .2, L: [.06, .04], R: [.55, .3, .85], slow: .3 }], [12.2, 'high', 'wide', { c: [-.05, .1, -.22], n: [-.05, 0, -.1], x: .2, L: [.12, .04], R: [.5, .4, .8], slow: .7 }],
+    [12.7, 'wide', 'wide', { ...feet(0, .55, .35), c: [-.1, 0, 0], n: [-.12, 0, 0] }], [13.3, 'squat', 'squat', { ...feet(0, .5, .92, .35), c: [.7, 0, 0], n: [-.5, 0, 0], p: ['down', 'down'] }], [14.2, 'squat', 'squat', { ...feet(0, .5, .97, .35), c: [.72, 0, 0], n: [-.5, 0, .14], p: ['down', 'down'], slow: .5 }],
   ]) },
-  red: { len: 7.7, keys: keys([
-    [0, 'mouth', 'mouth', { c: [.1, 0, .06], x: .3, L: [.65, .65], R: [.4, .85] }], [.27, 'pray', 'pray', { c: [.12, 0, -.06], x: -.3, L: [.4, .85], R: [.65, .65] }], [.55, 'mouth', 'mouth', { c: [.1, 0, .06], x: .2, L: [.6, .7], R: [.45, .8] }], [.82, 'ears', 'ears', { c: [0, 0, -.08], n: [-.05, 0, -.1], x: .4, L: [.7, .6], R: [.35, .9] }], [1.1, 'ears', 'ears', { c: [0, 0, .08], n: [-.05, 0, .1], x: -.4, L: [.35, .9], R: [.7, .6] }],
-    [1.37, 'ears', 'ears', { c: [0, 0, -.08], n: [-.05, 0, -.1], x: .5, L: [.75, .6], R: [.3, .95] }], [1.65, 'ears', 'ears', { c: [0, 0, .08], n: [-.05, 0, .1], x: -.4, L: [.35, .9], R: [.7, .6] }], [1.9, 'mouth', 'mouth', { c: [.1, 0, .05], x: .2, L: [.6, .7], R: [.45, .8] }], [2.17, 'pray', 'pray', { c: [.12, 0, -.05], x: -.3, L: [.4, .85], R: [.65, .65] }], [2.43, 'mouth', 'mouth', { c: [.1, 0, .05], x: .2, L: [.6, .7], R: [.45, .8] }],
-    [2.7, 'ears', 'ears', { c: [0, 0, -.08], n: [-.05, 0, -.1], x: .4, L: [.7, .6], R: [.35, .9] }], [2.97, 'ears', 'ears', { c: [0, 0, .08], n: [-.05, 0, .1], x: -.4, L: [.35, .9], R: [.7, .6] }], [3.24, 'ears', 'ears', { c: [0, 0, -.08], x: .4, L: [.7, .6], R: [.35, .9] }], [3.5, 'head', 'head', { c: [-.05, 0, .1], L: [.35, .4], R: [.35, .4] }],
-    [3.8, 'low', 'belly', { c: [.25, .4, 0], n: [.1, .2, 0], ry: .5, x: .3, L: [.35, .2], R: [.35, .2, .4] }], [4.05, 'belly', 'low', { c: [.25, -.2, 0], ry: .5, x: .1, L: [.35, .2, .4], R: [.35, .2] }], [4.35, 'chest', 'belly', { c: [.4, 0, .12], x: .3, L: [.6, .3], R: [.7, .3, -.5] }], [4.6, 'belly', 'chest', { c: [.4, 0, -.12], x: -.3, L: [.7, .3, -.5], R: [.6, .3] }], [4.87, 'chest', 'belly', { c: [.2, .1, 0], L: [.4, .35], R: [.4, .35] }], [5.15, 'belly', 'chest', { c: [.2, -.1, 0], L: [.4, .35], R: [.4, .35] }],
-    [5.4, 'low', 'chest', { c: [.05, .2, -.1], x: .3, L: [.3, .4], R: [.3, .3] }], [5.67, 'belly', 'belly', { c: [.25, 0, 0], L: [.4, .3], R: [.4, .3] }], [5.94, 'brow', 'wide', { c: [.2, -.4, .2], n: [.3, 0, 0], x: -.3, L: [.3, .5], R: [.5, .5] }], [6.2, 'hang', 'low', { c: [.5, 0, 0], n: [.5, 0, 0], L: [.5, .4], R: [.5, .4] }], [6.48, 'belly', 'low', { c: [.4, .2, 0], n: [.2, 0, 0], L: [.55, .45], R: [.55, .45] }],
-    [6.75, 'wide', 'wide', { c: [.25, 0, 0], n: [-.2, 0, 0], L: [.6, .6], R: [.6, .6] }], [7.02, 'wide', 'low', { c: [.3, .2, -.1], n: [-.2, 0, 0], x: .2, L: [.65, .6], R: [.55, .65] }], [7.3, 'side', 'side', { c: [-.05, 0, 0], L: [.12, .2], R: [.12, .2] }], [7.55, 'low', 'wide', { c: [0, -.3, 0], y: .9, L: [.25, .2, .5], R: [.2, .3], slow: .14 }],
-  ]) },
-  era: { len: 6.6, palm: true, keys: keys([
-    [0, 'down', 'chin', { c: [0, .1, 0], L: [.12, .5], R: [.12, .5] }], [.2, 'down', 'wide', { c: [0, -.15, .08], n: [0, -.2, 0], x: -.2, L: [.1, .5], R: [.2, .5] }], [.4, 'chest', 'wide', { c: [0, -.2, .08], n: [0, -.25, .05], x: -.3, L: [.1, .5], R: [.25, .5] }], [.6, 'down', 'low', { c: [.05, 0, 0], L: [.15, .5], R: [.15, .5] }], [.8, 'down', 'eye', { c: [0, .1, -.05], n: [.05, 0, 0], x: .2, L: [.2, .5], R: [.1, .5] }], [1, 'ribs', 'ribs', { c: [.05, 0, 0], L: [.15, .5], R: [.15, .5] }],
-    [1.2, 'eye', 'down', { c: [0, -.1, .06], x: -.2, L: [.1, .5], R: [.2, .5] }], [1.4, 'down', 'cheek', { c: [0, .1, 0], L: [.15, .45], R: [.15, .45] }], [1.6, 'cheek', 'cheek', { c: [0, 0, .08], n: [0, 0, .1], x: -.2, L: [.1, .4], R: [.25, .4] }], [1.8, 'down', 'chin', { c: [.05, .2, .1], x: -.4, L: [.1, .65], R: [.55, .35] }], [2, 'down', 'chin', { c: [.08, .2, -.05], x: -.2, L: [.1, .6], R: [.5, .35] }], [2.2, 'chin', 'high', { c: [0, .1, -.12], x: .3, L: [.55, .35], R: [.1, .65] }], [2.4, 'chin', 'chin', { c: [.08, 0, .05], x: .35, L: [.55, .35], R: [.1, .65] }], [2.6, 'ribs', 'high', { c: [-.05, 0, -.1], n: [-.1, 0, 0], x: .2, L: [.4, .3], R: [.1, .5] }],
-    [2.8, 'chest', 'chest', { c: [0, 0, .05], L: [.12, .15], R: [.12, .15] }], [3, 'cheek', 'fold', { c: [0, .1, -.06], x: .15, L: [.12, .1], R: [.15, .1, .5] }], [3.2, 'cheek', 'chest', { c: [0, .1, .06], L: [.12, .1], R: [.12, .1] }], [3.4, 'cheek', 'fold', { c: [0, .1, -.06], x: .15, L: [.12, .1], R: [.15, .1, .6] }], [3.6, 'chest', 'mouth', { c: [.05, 0, .05], L: [.12, .1], R: [.12, .1] }],
-    [3.8, 'chest', 'wide', { c: [0, -.1, .1], n: [0, -.2, 0], x: .15, L: [.1, .1], R: [.15, .1, .7] }], [4, 'chest', 'high', { c: [0, 0, -.1], n: [-.1, -.1, 0], x: .2, L: [.1, .1], R: [.15, .1, .5] }], [4.2, 'chest', 'wide', { c: [0, -.1, .06], x: 0, L: [.12, .1], R: [.12, .1] }], [4.4, 'chest', 'high', { c: [0, 0, -.1], x: .2, L: [.12, .1], R: [.12, .1] }], [4.6, 'belly', 'paw', { c: [.05, 0, .08], x: -.1, L: [.3, .1], R: [.12, .12] }], [4.8, 'belly', 'mouth', { c: [.05, .1, 0], L: [.12, .1], R: [.3, .1, .3] }], [5, 'knee', 'knee', { c: [.4, .1, .12], n: [-.15, 0, 0], x: -.2, L: [.3, .15], R: [.3, .15] }], [5.2, 'belly', 'cheek', { c: [.1, 0, 0], L: [.15, .1], R: [.15, .1] }],
-    [5.4, 'sky', 'sky', { c: [0, 0, .1], n: [0, 0, .14], x: -.25, L: [.1, .1], R: [.25, .1] }], [5.6, 'sky', 'sky', { c: [0, 0, -.1], n: [0, 0, -.14], x: .25, L: [.25, .1], R: [.1, .1] }], [5.8, 'sky', 'sky', { c: [0, 0, .1], n: [0, 0, .14], x: -.25, L: [.1, .1], R: [.25, .1] }], [6, 'sky', 'sky', { c: [0, 0, -.1], n: [0, 0, -.14], x: .25, L: [.25, .1], R: [.1, .1] }], [6.2, 'sky', 'sky', { c: [0, 0, .1], n: [0, 0, .14], x: -.25, L: [.1, .1], R: [.25, .1] }], [6.45, 'down', 'low', { c: [0, .2, 0], L: [.15, .3], R: [.15, .3] }],
-  ]) },
-  rude: { len: 11, keys: keys([
-    [0, 'paw', 'chest', { c: [0, 0, .08], n: [0, 0, .12], x: .2, L: [.25, .15], R: [.12, .15, .3] }], [.35, 'chest', 'paw', { c: [0, 0, -.08], n: [0, 0, -.12], x: -.2, L: [.12, .15, .3], R: [.25, .15] }], [.7, 'fold', 'cheek', { c: [0, .1, .06], x: .2, L: [.25, .15], R: [.12, .15] }], [1.05, 'fold', 'paw', { c: [0, -.1, -.06], x: -.2, L: [.12, .15], R: [.25, .15] }], [1.4, 'fold', 'cheek', { c: [0, .1, .06], x: .2, L: [.25, .15], R: [.12, .15] }],
-    [1.8, 'fold', 'cheek', { c: [0, .1, .05], n: [.04, .1, .15], L: [.15, .12], R: [.2, .12] }], [2.3, 'fold', 'paw', { c: [0, -.05, -.05], n: [.04, -.1, -.12], L: [.2, .12], R: [.15, .12] }], [2.8, 'fold', 'cheek', { c: [0, .1, .05], n: [.04, .1, .15], L: [.15, .12], R: [.2, .12] }],
-    [3.3, 'fold', 'cheek', { c: [-.1, .2, .22], n: [-.1, 0, .2], x: .3, L: [.35, .2], R: [.12, .3] }], [3.8, 'cheek', 'fold', { c: [-.1, -.2, -.22], n: [-.1, 0, -.2], x: -.3, L: [.12, .3], R: [.35, .2] }], [4.3, 'chest', 'wide', { c: [.05, -.2, .1], n: [0, -.2, 0], x: -.2, L: [.15, .25], R: [.3, .2] }], [4.7, 'wide', 'chest', { c: [.05, .2, -.1], n: [0, .2, 0], x: .2, L: [.3, .2], R: [.15, .25] }], [5.1, 'wide', 'wide', { c: [0, 0, 0], n: [-.05, 0, .1], L: [.3, .2], R: [.3, .2] }], [5.5, 'chest', 'chest', { c: [.1, 0, 0], L: [.2, .15], R: [.2, .15] }], [6.1, 'chest', 'chest', { c: [.05, .15, .06], x: .2, L: [.25, .15], R: [.12, .15] }],
-    [6.6, 'down', 'head', { c: [-.05, 0, .25], n: [0, 0, .12], x: -.3, L: [.1, .4], R: [.4, .2] }], [7, 'high', 'head', { c: [-.05, 0, -.2], n: [0, 0, -.1], x: .3, L: [.4, .2], R: [.1, .4] }], [7.4, 'sky', 'sky', { c: [-.05, 0, .15], n: [-.05, 0, .1], x: -.2, L: [.12, .3], R: [.3, .2] }], [7.8, 'paw', 'high', { c: [-.05, 0, -.12], x: .2, L: [.3, .2], R: [.12, .3] }], [8.3, 'side', 'side', { c: [0, .2, 0], L: [.2, .1, .4], R: [.15, .1] }],
-    [8.7, 'chest', 'chest', { c: [.05, 0, .05], n: [0, 0, .1], L: [.2, .15], R: [.2, .15] }], [9.2, 'pray', 'pray', { c: [-.03, 0, -.05], n: [0, 0, -.1], L: [.12, .15], R: [.25, .15] }], [9.6, 'chest', 'wide', { c: [0, -.2, .1], n: [0, -.1, .1], x: -.2, L: [.12, .2], R: [.25, .2] }], [10.1, 'paw', 'chest', { c: [0, .1, -.05], x: .1, L: [.2, .15], R: [.12, .15] }], [10.5, 'sky', 'sky', { c: [-.05, 0, 0], n: [-.1, 0, 0], y: .5, L: [.1, .15], R: [.1, .15] }],
-  ]) },
-  catch: { len: 13, keys: keys([
-    [0, 'paw', 'chest', { c: [0, .1, -.06], n: [0, 0, -.12], x: .3, L: [.12, .3], R: [.35, .3] }], [.36, 'chest', 'paw', { c: [0, -.1, .06], n: [0, 0, .12], x: -.3, L: [.35, .3], R: [.12, .3] }], [.72, 'paw', 'chest', { c: [.05, .15, -.1], n: [0, 0, -.15], x: .4, L: [.12, .35], R: [.45, .3] }], [1.08, 'chest', 'paw', { c: [.05, -.15, .1], n: [0, 0, .15], x: -.4, L: [.45, .3], R: [.12, .35] }], [1.44, 'paw', 'chest', { c: [0, .15, -.1], n: [0, 0, -.15], x: .4, L: [.12, .3], R: [.4, .3] }], [1.8, 'paw', 'paw', { L: [.2, .2], R: [.2, .2] }],
-    [2.15, 'chest', 'low', { c: [0, -.2, .12], n: [0, -.2, .1], x: -.3, L: [.12, .4], R: [.3, .3] }], [2.5, 'down', 'paw', { c: [.05, .3, 0], n: [0, -.2, 0], x: .1, L: [.2, .3], R: [.2, .3] }], [2.9, 'low', 'cheek', { c: [.05, .15, -.08], x: .3, L: [.35, .3], R: [.12, .4] }], [3.25, 'paw', 'low', { c: [.05, -.15, .08], x: -.3, L: [.12, .4], R: [.35, .3] }], [3.6, 'low', 'cheek', { c: [.05, .15, -.08], x: .3, L: [.35, .3], R: [.12, .4] }], [3.95, 'paw', 'side', { c: [0, -.15, .08], n: [-.05, 0, .1], x: -.2, L: [.15, .4], R: [.2, .35] }], [4.3, 'low', 'cheek', { c: [0, .1, 0], x: .1, L: [.2, .35], R: [.2, .35] }],
-    [4.65, 'low', 'chest', { c: [.05, .2, 0], n: [0, .1, 0], L: [.15, .35], R: [.2, .35] }], [5, 'side', 'low', { c: [.15, .3, -.25], n: [0, .1, -.2], x: .4, L: [.2, .3], R: [.1, .45] }], [5.4, 'chest', 'belly', { c: [0, 0, .06], x: -.15, L: [.15, .45], R: [.25, .4] }], [5.75, 'belly', 'belly', { c: [.05, 0, -.06], x: .15, L: [.25, .4], R: [.15, .45] }], [6.1, 'belly', 'belly', { c: [.05, 0, .06], x: -.2, L: [.15, .45], R: [.25, .4] }], [6.45, 'chest', 'chest', { c: [0, .1, -.06], x: .15, L: [.25, .4], R: [.15, .4] }],
-    [6.8, 'side', 'side', { c: [0, 0, .06], n: [0, 0, .1], L: [.3, .04], R: [.15, .04] }], [7.15, 'side', 'side', { c: [0, 0, -.06], n: [0, 0, -.1], L: [.15, .04], R: [.3, .04] }], [7.5, 'side', 'side', { c: [0, 0, .06], n: [0, 0, .1], L: [.3, .04], R: [.15, .04] }], [7.9, 'side', 'paw', { c: [0, -.1, 0], L: [.15, .06], R: [.25, .06] }], [8.25, 'side', 'head', { c: [-.05, 0, -.12], n: [-.05, 0, -.1], x: .1, L: [.12, .06], R: [.2, .08] }],
-    [8.6, 'hip', 'mouth', { c: [0, .1, .05], n: [.05, 0, .1], L: [.15, .15], R: [.15, .15] }], [9, 'hip', 'mouth', { c: [0, .1, -.05], n: [.05, 0, -.1], x: .15, L: [.25, .15], R: [.12, .15] }], [9.35, 'hip', 'mouth', { c: [0, .1, .05], n: [.05, 0, .1], x: -.15, L: [.12, .15], R: [.25, .15] }], [9.7, 'hip', 'up', { c: [-.05, 0, .08], x: -.1, L: [.15, .25], R: [.15, .25] }], [10.1, 'paw', 'cheek', { c: [0, 0, .08], n: [0, 0, .12], L: [.12, .15], R: [.25, .15] }],
-    [10.45, 'ears', 'cheek', { c: [0, .1, -.06], n: [0, 0, -.1], x: .15, L: [.25, .12], R: [.12, .12] }], [10.8, 'cheek', 'ears', { c: [0, -.1, .06], n: [0, 0, .1], x: -.15, L: [.12, .12], R: [.25, .12] }], [11.15, 'ears', 'cheek', { c: [0, .1, -.06], n: [0, 0, -.1], x: .15, L: [.25, .12], R: [.12, .12] }], [11.5, 'paw', 'side', { c: [0, -.1, 0], L: [.15, .15], R: [.15, .15] }], [11.9, 'sky', 'sky', { c: [0, 0, .08], n: [0, 0, .1], x: -.15, L: [.12, .12], R: [.25, .12] }], [12.25, 'sky', 'sky', { c: [0, 0, -.08], n: [0, 0, -.1], x: .15, L: [.25, .12], R: [.12, .12] }], [12.6, 'head', 'paw', { c: [0, .2, 0], x: .1, L: [.15, .12], R: [.15, .12] }],
-  ]) },
-  // 체포하겠어: 아일릿 공식 챌린지 구간 (경례 → 팔뚝 → 대각선 → 손가락 입 → 겨누기 → 수갑 → 체포)
-  police: { len: 17.5, keys: keys([
-    [0.0, 'hip', 'salute', { c: [0, .1, .06], n: [.03, 0, .1], x: -.15, L: [.12, .1], R: [.2, .1, .7] }], [0.44, 'hip', 'salute', { c: [0, .1, -.05], x: .15, L: [.2, .1, .7], R: [.12, .1] }], [0.88, 'low', 'chest', { c: [.05, .15, -.05], L: [.2, .15], R: [.2, .15] }], [1.32, 'side', 'side', { c: [0, 0, .04], L: [.12, .12], R: [.12, .12] }],
-    [1.76, 'hip', 'salute', { c: [0, .1, .06], n: [0, 0, .1], L: [.2, .1, .7], R: [.12, .1] }], [2.2, 'hip', 'chin', { c: [.03, .12, -.06], L: [.12, .1], R: [.2, .1, .7] }], [2.64, 'hip', 'eye', { c: [0, .12, .06], n: [0, 0, .08], L: [.2, .1, .7], R: [.12, .1] }], [3.08, 'hip', 'chin', { c: [.03, .12, -.06], n: [0, 0, -.08], L: [.12, .1], R: [.2, .1, .7] }], [3.52, 'hip', 'salute', { c: [0, .1, .06], n: [0, 0, .1], L: [.2, .1, .7], R: [.12, .1] }],
-    [3.9, 'hip', 'diag', { c: [-.04, 0, -.1], n: [0, -.15, -.08], x: .15, L: [.12, .1], R: [.2, .1, .7] }], [4.32, 'hip', 'diag', { c: [-.04, 0, .06], n: [0, -.1, .1], x: -.15, L: [.2, .1, .7], R: [.12, .1] }], [4.74, 'chest', 'diag', { c: [0, .1, -.1], n: [0, -.1, -.08], x: .15, L: [.12, .1], R: [.2, .1, .7] }], [5.16, 'chest', 'chest', { c: [.05, 0, .05], x: -.1, L: [.2, .1, .7], R: [.12, .1] }],
-    [5.5, 'hip', 'mouth', { c: [.05, 0, 0], n: [.05, 0, .05], L: [.4, .5], R: [.4, .5] }], [5.94, 'hip', 'mouth', { c: [0.05, 0, 0.09], n: [.03, 0, 0.14], x: -0.35, L: [.2, .5], R: [.45, .4] }], [6.38, 'hip', 'mouth', { c: [0.05, 0, -0.09], n: [.03, 0, -0.12], x: 0.35, L: [.45, .4], R: [.2, .5] }], [6.82, 'hip', 'mouth', { c: [0.05, 0, 0.09], n: [.03, 0, 0.14], x: -0.35, L: [.2, .5], R: [.45, .4] }], [7.26, 'hip', 'palm', { c: [0.05, 0, -0.09], n: [.03, 0, -0.12], x: 0.35, L: [.45, .4], R: [.2, .5] }], [7.7, 'hip', 'palm', { c: [0.05, 0, 0.09], n: [.03, 0, 0.14], x: -0.35, L: [.2, .5], R: [.45, .4] }],
-    [8.05, 'down', 'down', { ry: .6, L: [.12, .1], R: [.12, .1] }],
-    [8.4, 'cuff', 'mouth', { ry: 1, c: [0.18, -.25, 0], n: [-.05, -.5, 0.1], L: [0.62, .12, .15], R: [0.62, .12, -.25] }], [8.7, 'cuff', 'mouth', { ry: 1, c: [0.02, -.25, 0], n: [-.05, -.5, -0.05], L: [0.42, .12, .15], R: [0.42, .12, -.25] }], [9.0, 'cuff', 'mouth', { ry: 1, c: [0.18, -.25, 0], n: [-.05, -.5, 0.1], L: [0.62, .12, .15], R: [0.62, .12, -.25] }], [9.3, 'cuff', 'mouth', { ry: 1, c: [0.02, -.25, 0], n: [-.05, -.5, -0.05], L: [0.42, .12, .15], R: [0.42, .12, -.25] }],
-    [9.6, 'paw', 'paw', { c: [0, .1, .05], L: [.25, .35], R: [.25, .35] }], [9.9, 'chest', 'high', { c: [-.05, 0, -.18], n: [-.05, 0, -.12], x: .35, L: [.5, .4], R: [.12, .6] }],
-    [10.25, 'cuff', 'cuff', { c: [.06, 0.12, 0.12], n: [.05, 0, 0.16], x: -0.35, L: [.2, .5], R: [.45, .4] }], [10.67, 'cuff', 'cuff', { c: [.06, -0.12, -0.12], n: [.05, 0, -0.16], x: 0.35, L: [.45, .4], R: [.2, .5] }], [11.09, 'cuff', 'cuff', { c: [.06, 0.12, 0.12], n: [.05, 0, 0.16], x: -0.35, L: [.2, .5], R: [.45, .4] }], [11.51, 'cuff', 'cuff', { c: [.06, -0.12, -0.12], n: [.05, 0, -0.16], x: 0.35, L: [.45, .4], R: [.2, .5] }],
-    [11.95, 'hip', 'mouth', { c: [0.05, 0, 0.09], n: [.03, 0, 0.14], x: -0.35, L: [.2, .5], R: [.45, .4] }], [12.37, 'hip', 'mouth', { c: [0.05, 0, -0.09], n: [.03, 0, -0.12], x: 0.35, L: [.45, .4], R: [.2, .5] }], [12.79, 'hip', 'head', { c: [-.03, 0, .12], n: [0, 0, .15], x: -.3, L: [.2, .5], R: [.45, .4] }], [13.21, 'hip', 'palm', { c: [0.05, 0, -0.09], n: [.03, 0, -0.12], x: 0.35, L: [.45, .4], R: [.2, .5] }], [13.63, 'hip', 'palm', { c: [0.05, 0, 0.09], n: [.03, 0, 0.14], x: -0.35, L: [.2, .5], R: [.45, .4] }], [14.05, 'hip', 'mouth', { c: [0.05, 0, -0.09], n: [.03, 0, -0.12], x: 0.35, L: [.45, .4], R: [.2, .5] }],
-    [14.5, 'side', 'side', { c: [.05, .1, 0], L: [.15, .15], R: [.15, .15] }],
-    [14.95, 'prop', 'aim', { c: [0, -.1, 0.05], n: [.06, .08, 0.14], x: -0.1, L: [0.12, .1], R: [0.2, .12], slow: 0.2 }], [15.8, 'prop', 'aim', { c: [-0.02, -.1, -0.04], n: [.06, .08, -0.1], x: 0.12, L: [0.2, .1], R: [0.12, .12], slow: 0.4 }], [16.5, 'prop', 'aim', { c: [0, -.1, 0.05], n: [.06, .08, 0.14], x: -0.1, L: [0.12, .1], R: [0.2, .12], slow: 0.4 }], [17, 'prop', 'aim', { c: [-0.08, -.1, 0.03], n: [.06, .08, 0.1], x: -0.1, L: [0.12, .1], R: [0.2, .12], slow: 0.12 }],
-  ]) },
+  red: song(122, 24, [ // 레드레드: 두 팔을 번갈아 엇갈려 X → 얼굴 옆에서 두 손으로 부채질하는 팔랑귀 → 무릎 굽혀 킥 스텝 → 돌아서 멈춤
+    ...rep(0, 1, 4, (i, s) => [s > 0 ? 'xa' : 'xb', s > 0 ? 'xb' : 'xa', { ...feet(.22 * s, .4, .42), c: [.14, .16 * s, .06 * s], n: [.08, 0, .08 * s], h: ['fist', 'fist'], p: ['in', 'in'], slow: .16 }]),
+    ...rep(4, .5, 8, (i, s) => { const w = i % 4 < 2 ? 1 : -1, a = s > 0 ? 'fanI' : 'fanO'; return [a, a, { ...feet(-.4 * w, .5, s > 0 ? .5 : .4), c: [.06, 0, .13 * w], n: [0, 0, .16 * w], p: ['fan', 'fan'], f: s > 0 ? [.35, .35] : [-.3, -.3], slow: .17 }]; }),
+    ...rep(8, 1, 4, (i, s) => [s > 0 ? 'xb' : 'xa', s > 0 ? 'xa' : 'xb', { ...feet(-.22 * s, .4, .42), c: [.14, -.16 * s, -.06 * s], n: [.08, 0, -.08 * s], h: ['fist', 'fist'], p: ['in', 'in'], slow: .16 }]),
+    ...rep(12, .5, 8, (i, s) => { const a = s > 0 ? 'fanI' : 'fanO', b = i > 3; return [a, a, { ...(b ? { x: .55, L: [s > 0 ? .8 : .7, .3], R: [.02, .8] } : feet(i < 2 ? .4 : -.4, .5, s > 0 ? .5 : .4)), c: [.06, 0, b ? -.16 : i < 2 ? -.13 : .13], n: [0, 0, b ? -.18 : i < 2 ? -.16 : .16], p: ['fan', 'fan'], f: s > 0 ? [.35, .35] : [-.3, -.3], slow: .17 }]; }),
+    ...rep(16, 1, 3, (i, s) => [s > 0 ? 'low' : 'chest', s > 0 ? 'chest' : 'low', { c: [.22, .2 * s, -.06 * s], n: [-.05, 0, 0], x: .2 * s, L: s > 0 ? [.45, .2] : [.1, .55, .7, .9], R: s > 0 ? [.1, .55, .7, .9] : [.45, .2], h: ['fist', 'fist'], slow: .15 }]),
+    ...rep(16.5, 1, 3, (i, s) => ['belly', 'belly', { ...feet(0, .3, .55), c: [.26, 0, 0], n: [-.05, 0, 0], h: ['fist', 'fist'], slow: .15 }]),
+    [19, 'chest', 'wide', { c: [.05, -.15, .1], x: -.1, L: [.55, .2, .95], R: [.2, .1], h: ['fist', ''], slow: .16 }], [20, 'side', 'side', { ...feet(0, .3, .35), c: [.1, 0, 0], ry: 3.14, slow: .4 }], [21, 'side', 'side', { ...feet(0, .3, .3), c: [.04, 0, 0], ry: 6.283, slow: .4 }],
+    [21.02, 'side', 'side', { ...feet(0, .3, .3), slow: 0 }], [21.5, 'side', 'poke', { ...feet(-.2, .3, .2), c: [-.06, .12, .06], n: [-.08, .1, .16], h: ['', 'one'], slow: .16 }], [23, 'side', 'poke', { ...feet(-.2, .3, .24), c: [-.04, .12, .06], n: [-.06, .1, .18], h: ['', 'one'] }],
+  ]),
+  era: song(140, 32, [ // 404: 왼손을 거울 삼아 머리 매만지기 → 머리 넘기기 → 대각선 위·아래로 팔 뻗기 → 손 내밀기 → 손으로 4·0·4 → 하우스 스텝 → 딱 멈춤
+    [0, 'mirror', 'ear', { ...feet(.35, .2, .2), ry: .35, c: [.02, 0, .04], n: [.02, .05, .12], p: ['back', 'in'] }], [1, 'mirror', 'head', { ...feet(.25, .2, .28), ry: .35, c: [.02, 0, -.03], n: [.05, .1, -.06], p: ['back', 'in'] }], [2, 'mirror', 'ear', { ...feet(.35, .2, .2), ry: .35, c: [.02, 0, .04], n: [.02, .05, .12], p: ['back', 'in'] }], [3, 'mirror', 'head', { ...feet(.25, .2, .28), ry: .35, c: [.02, 0, -.03], n: [.05, .1, -.06], p: ['back', 'in'] }],
+    [4, 'mirror', 'flick', { ...feet(.35, .2, .2), ry: .3, c: [-.05, -.1, .06], n: [-.1, -.25, .14], p: ['back', 'front'], slow: .14 }], [5, 'down', 'down', { c: [.06, 0, 0], ry: .1, x: .1, L: [.3, .2, .35], R: [.25, .15] }], [6, 'hip', 'ear', { ...feet(-.25, .3, .2), c: [0, .1, .08], n: [.04, 0, .12] }], [7, 'hip', 'flick', { ...feet(-.25, .3, .2), c: [-.05, -.1, .1], n: [-.1, -.3, .1], p: ['', 'front'], slow: .14 }],
+    [8, 'low', 'diag', { ...feet(-.3, .34, .28), c: [0, -.1, .14], n: [-.05, -.2, .06], p: ['down', 'front'], slow: .15 }], [9, 'diag', 'low', { ...feet(.3, .34, .28), c: [0, .1, -.14], n: [-.05, .2, -.06], p: ['front', 'down'], slow: .15 }], [10, 'low', 'diag', { ...feet(-.3, .34, .28), c: [0, -.1, .14], n: [-.05, -.2, .06], p: ['down', 'front'], slow: .15 }], [10.5, 'low', 'high', { ...feet(-.3, .34, .36), c: [0, -.06, .1], n: [-.05, -.2, .1], p: ['down', 'front'], slow: .15 }], [11, 'low', 'diag', { ...feet(-.3, .34, .28), c: [0, -.1, .16], n: [-.05, -.2, .06], p: ['down', 'front'], slow: .15 }],
+    [12, 'hip', 'reach', { ...feet(-.1, .3, .4), c: [.2, .35, 0], n: [-.12, -.2, .1], p: ['', 'up'], slow: .16 }], [13.5, 'hip', 'grab', { ...feet(-.1, .3, .22), c: [-.04, .1, .06], n: [0, 0, .12], h: ['', 'fist'] }], [14, 'reach', 'hip', { ...feet(.1, .3, .4), c: [.2, -.35, 0], n: [-.12, .2, -.1], p: ['up', ''], slow: .16 }], [15.5, 'grab', 'hip', { ...feet(.1, .3, .22), c: [-.04, -.1, -.06], n: [0, 0, -.12], h: ['fist', ''] }],
+    [16, 'hip', 'up', { ...feet(-.25, .3, .25), c: [0, 0, .1], n: [0, 0, .12], h: ['', 'four'], p: ['', 'front'], slow: .15 }], [18, 'ring', 'ring', { ...feet(0, .3, .4), c: [.02, 0, 0], n: [-.05, 0, 0], p: ['down', 'down'], slow: .2 }], [20, 'up', 'hip', { ...feet(.25, .3, .25), c: [0, 0, -.1], n: [0, 0, -.12], h: ['four', ''], p: ['front', ''], slow: .15 }], [22, 'up', 'up', { ...feet(0, .3, .35), c: [.04, 0, 0], h: ['four', 'four'], p: ['front', 'front'], slow: .15 }],
+    ...rep(24, 1, 6, (i, s) => ['low', 'low', { ...oneUp(-.3 * s, s), c: [.08, .2 * s, .1 * s], n: [0, -.1 * s, 0], p: ['down', 'down'], slow: .18 }]), ...rep(24.5, 1, 6, (i, s) => ['belly', 'belly', { ...feet(-.1 * s, .3, .45), c: [.14, 0, 0], h: ['fist', 'fist'], slow: .18 }]), [30, 'hip', 'flick', { ...feet(.25, .34, .16), c: [-.08, -.1, .08], n: [-.12, -.2, .1], p: ['', 'front'], slow: .1 }],
+  ]),
+  rude: song(128, 32, [ // 루드: 턱 들고 뽐내기 → 아무렇게나 손뼉 치며 춤추기 → 한 사람 따라 하기 → 당차게 걸어 나오기
+    [0, 'hip', 'hip', { ...feet(-.25, .3, .2), c: [-.08, .15, .1], n: [-.16, .1, .12], slow: .15 }], [1, 'hip', 'hip', { ...feet(-.25, .3, .28), c: [-.02, .15, .1], n: [-.08, .1, .12] }], [2, 'hip', 'flick', { ...feet(.25, .3, .2), c: [-.08, -.2, -.08], n: [-.14, -.25, -.08], p: ['', 'front'], slow: .15 }], [3, 'hip', 'flick', { ...feet(.25, .3, .28), c: [-.04, -.2, -.08], n: [-.06, -.25, -.08], p: ['', 'front'] }],
+    [4, 'fold', 'fold', { ...feet(-.25, .3, .2), c: [-.08, .12, .1], n: [-.16, .12, .14], slow: .15 }], [5, 'fold', 'fold', { ...feet(-.25, .3, .3), c: [0, .12, .1], n: [-.04, .12, .14] }], [6, 'fold', 'fold', { ...feet(.25, .3, .2), c: [-.08, -.12, -.1], n: [-.16, -.5, -.06], slow: .15 }], [7, 'fold', 'fold', { ...feet(.25, .3, .28), c: [-.04, -.12, -.1], n: [-.1, -.5, -.06] }],
+    ...rep(8, 1, 8, (i, s) => ['clap', 'clap', { ...feet(.35 * s, .34, .25), c: i % 4 < 2 ? [-.06, .35 * s, -.1 * s] : [.3, .3 * s, 0], n: i % 4 < 2 ? [-.1, .2 * s, .12 * s] : [-.05, .2 * s, -.12 * s], p: ['in', 'in'], L: [s > 0 ? .3 : .16, .3, s > 0 ? 0 : .3], R: [s > 0 ? .16 : .3, .3, s > 0 ? .3 : 0], slow: .13 }]),
+    ...rep(8.5, 1, 8, (i, s) => ['open', 'open', { ...feet(0, .34, .5), c: [.06, 0, 0], p: ['in', 'in'], slow: .1 }]),
+    [16, 'hip', 'high', { ...feet(-.2, .3, .2), c: [0, 0, .14], n: [-.06, -.1, .1], h: ['', 'one'], p: ['', 'front'], slow: .15 }], [17, 'hip', 'wide', { ...feet(-.2, .3, .35), c: [0, -.15, .1], n: [0, -.35, 0], h: ['', 'one'], p: ['', 'down'], slow: .15 }], [18, 'high', 'hip', { ...feet(.2, .3, .2), c: [0, 0, -.14], n: [-.06, .1, -.1], h: ['one', ''], p: ['front', ''], slow: .15 }], [19, 'wide', 'hip', { ...feet(.2, .3, .35), c: [0, .15, -.1], n: [0, .35, 0], h: ['one', ''], p: ['down', ''], slow: .15 }],
+    ...rep(20, 1, 8, (i, s) => [s > 0 ? 'back' : 'rim', s > 0 ? 'rim' : 'back', { c: [-.04, .22 * s, -.06 * s], n: [-.1, -.12 * s, 0], x: .14 * s, L: s > 0 ? [.08, .06] : [.3, .08, .65], R: s > 0 ? [.3, .08, .65] : [.08, .06], h: ['fist', 'fist'], slow: .3 }]),
+    ...rep(28, 1, 4, (i, s) => ['hip', 'up', { ...feet(-.25, .4, s > 0 ? .24 : .4), c: [-.08, .1, .12 + .05 * s], n: [-.14, 0, .12 * s], h: ['', 'one'], p: ['', 'front'], slow: .16 }]),
+  ]),
+  catch: song(138, 32, [ // 캐치 캐치: 박마다 가볍게 뛰며 한 손으로 낚아채고, 손을 놓으며 고개를 갸웃 → 볼 콕 애교 → 허리에 손 얹고 살랑살랑 → 다시 낚아채기
+    [0, 'hip', 'reach', { ...oneUp(-0.3, 1), y: .5, c: [.12, 0.3, 0], n: [0, -0.1, 0], p: ['', 'down'], slow: .15 }], [0.5, 'hip', 'grab', { ...feet(-0.3, .26, .45), c: [0, -0.1, 0], n: [.05, 0, 0.1], h: ['', 'fist'], slow: .12 }], [1, 'hip', 'reach', { ...oneUp(-0.3, -1), y: .5, c: [.12, 0.3, 0], n: [0, -0.1, 0], p: ['', 'down'], slow: .15 }], [1.5, 'hip', 'grab', { ...feet(-0.3, .26, .45), c: [0, -0.1, 0], n: [.05, 0, 0.1], h: ['', 'fist'], slow: .12 }],
+    [2, 'grab', 'grab', { ...feet(0, .24, .3), y: .5, c: [.05, 0, 0], h: ['fist', 'fist'], slow: .15 }], [2.5, 'grab', 'grab', { ...feet(0, .24, .45), c: [.08, 0, 0], n: [.08, 0, 0], h: ['fist', 'fist'], slow: .12 }], [3, 'cheek', 'cheek', { ...feet(-0.12, .2, .2), c: [0, 0, 0.06], n: [0, 0, 0.32], p: ['front', 'front'], slow: .14 }],
+    [4, 'reach', 'hip', { ...oneUp(0.3, -1), y: .5, c: [.12, -0.3, 0], n: [0, 0.1, 0], p: ['down', ''], slow: .15 }], [4.5, 'grab', 'hip', { ...feet(0.3, .26, .45), c: [0, 0.1, 0], n: [.05, 0, -0.1], h: ['fist', ''], slow: .12 }], [5, 'reach', 'hip', { ...oneUp(0.3, 1), y: .5, c: [.12, -0.3, 0], n: [0, 0.1, 0], p: ['down', ''], slow: .15 }], [5.5, 'grab', 'hip', { ...feet(0.3, .26, .45), c: [0, 0.1, 0], n: [.05, 0, -0.1], h: ['fist', ''], slow: .12 }],
+    [6, 'grab', 'grab', { ...feet(0, .24, .3), y: .5, c: [.05, 0, 0], h: ['fist', 'fist'], slow: .15 }], [6.5, 'grab', 'grab', { ...feet(0, .24, .45), c: [.08, 0, 0], n: [.08, 0, 0], h: ['fist', 'fist'], slow: .12 }], [7, 'cheek', 'cheek', { ...feet(0.12, .2, .2), c: [0, 0, -0.06], n: [0, 0, -0.32], p: ['front', 'front'], slow: .14 }],
+    [8, 'hip', 'reach', { ...oneUp(-0.3, 1), y: .5, c: [.12, 0.3, 0], n: [0, -0.1, 0], p: ['', 'down'], slow: .15 }], [8.5, 'hip', 'grab', { ...feet(-0.3, .26, .45), c: [0, -0.1, 0], n: [.05, 0, 0.1], h: ['', 'fist'], slow: .12 }], [9, 'hip', 'reach', { ...oneUp(-0.3, -1), y: .5, c: [.12, 0.3, 0], n: [0, -0.1, 0], p: ['', 'down'], slow: .15 }], [9.5, 'hip', 'grab', { ...feet(-0.3, .26, .45), c: [0, -0.1, 0], n: [.05, 0, 0.1], h: ['', 'fist'], slow: .12 }],
+    [10, 'grab', 'grab', { ...feet(0, .24, .3), y: .5, c: [.05, 0, 0], h: ['fist', 'fist'], slow: .15 }], [10.5, 'grab', 'grab', { ...feet(0, .24, .45), c: [.08, 0, 0], n: [.08, 0, 0], h: ['fist', 'fist'], slow: .12 }], [11, 'cheek', 'cheek', { ...feet(-0.12, .2, .2), c: [0, 0, 0.06], n: [0, 0, 0.32], p: ['front', 'front'], slow: .14 }],
+    [12, 'reach', 'hip', { ...oneUp(0.3, -1), y: .5, c: [.12, -0.3, 0], n: [0, 0.1, 0], p: ['down', ''], slow: .15 }], [12.5, 'grab', 'hip', { ...feet(0.3, .26, .45), c: [0, 0.1, 0], n: [.05, 0, -0.1], h: ['fist', ''], slow: .12 }], [13, 'reach', 'hip', { ...oneUp(0.3, 1), y: .5, c: [.12, -0.3, 0], n: [0, 0.1, 0], p: ['down', ''], slow: .15 }], [13.5, 'grab', 'hip', { ...feet(0.3, .26, .45), c: [0, 0.1, 0], n: [.05, 0, -0.1], h: ['fist', ''], slow: .12 }],
+    [14, 'grab', 'grab', { ...feet(0, .24, .3), y: .5, c: [.05, 0, 0], h: ['fist', 'fist'], slow: .15 }], [14.5, 'grab', 'grab', { ...feet(0, .24, .45), c: [.08, 0, 0], n: [.08, 0, 0], h: ['fist', 'fist'], slow: .12 }], [15, 'cheek', 'cheek', { ...feet(0.12, .2, .2), c: [0, 0, -0.06], n: [0, 0, -0.32], p: ['front', 'front'], slow: .14 }],
+    [16, 'hip', 'poke', { ...feet(-.2, .2, .2), c: [0, .1, .06], n: [.02, 0, .22], h: ['', 'one'], slow: .16 }], [17, 'hip', 'poke', { ...feet(-.2, .2, .32), c: [0, .1, .02], n: [.04, 0, .1], h: ['', 'one'] }], [18, 'poke', 'hip', { ...feet(.2, .2, .2), c: [0, -.1, -.06], n: [.02, 0, -.22], h: ['one', ''], slow: .16 }], [19, 'poke', 'hip', { ...feet(.2, .2, .32), c: [0, -.1, -.02], n: [.04, 0, -.1], h: ['one', ''] }],
+    [20, 'poke', 'poke', { ...feet(0, .18, .2), c: [.1, 0, 0], n: [.05, 0, .16], h: ['one', 'one'], slow: .16 }], [21, 'poke', 'poke', { ...feet(0, .18, .3), c: [.1, 0, 0], n: [.05, 0, -.16], h: ['one', 'one'] }], [22, 'cheek', 'cheek', { ...feet(0, .18, .2), y: .4, c: [.02, 0, 0], n: [-.04, 0, .2], p: ['front', 'front'], slow: .16 }], [23, 'cheek', 'cheek', { ...feet(0, .18, .3), c: [.02, 0, 0], n: [0, 0, -.1], p: ['front', 'front'] }],
+    ...rep(24, 1, 4, (i, s) => ['hip', 'hip', { ...feet(-.4 * s, .24, .22), c: [-.04, .1 * s, .14 * s], n: [-.04, 0, -.1 * s], h: ['fist', 'fist'], slow: .22 }]),
+    [28, 'hip', 'reach', { ...oneUp(-0.3, 1), y: .5, c: [.12, 0.3, 0], n: [0, -0.1, 0], p: ['', 'down'], slow: .15 }], [28.5, 'hip', 'grab', { ...feet(-0.3, .26, .45), c: [0, -0.1, 0], n: [.05, 0, 0.1], h: ['', 'fist'], slow: .12 }], [29, 'hip', 'reach', { ...oneUp(-0.3, -1), y: .5, c: [.12, 0.3, 0], n: [0, -0.1, 0], p: ['', 'down'], slow: .15 }], [29.5, 'hip', 'grab', { ...feet(-0.3, .26, .45), c: [0, -0.1, 0], n: [.05, 0, 0.1], h: ['', 'fist'], slow: .12 }],
+    [30, 'grab', 'grab', { ...feet(0, .24, .3), y: .5, c: [.05, 0, 0], h: ['fist', 'fist'], slow: .15 }], [30.5, 'grab', 'grab', { ...feet(0, .24, .45), c: [.08, 0, 0], n: [.08, 0, 0], h: ['fist', 'fist'], slow: .12 }], [31, 'cheek', 'cheek', { ...feet(-0.12, .2, .2), c: [0, 0, 0.06], n: [0, 0, 0.32], p: ['front', 'front'], slow: .14 }],
+  ]),
+  police: song(146, 32, [ // 체포하겠어: 모자 던지기 → 허리에 손 얹고 개다리춤 → 호루라기 두 번, 앞 가리키기 → 대각선 팔과 작은 발차기, 얼굴 감싸기 → 손가락 총
+    [0, 'hip', 'salute', { ...feet(-.1, .16, .2), c: [.05, .12, .05], n: [.14, 0, .1] }], [1, 'hip', 'salute', { ...feet(.1, .16, .3), c: [.08, .15, -.03], n: [.2, .05, -.05] }], [1.7, 'hip', 'toss', { c: [-.06, -.3, -.1], n: [-.08, -.35, -.05], x: .15, L: [.12, .14], R: [.1, .3], p: ['', 'front'], slow: .14 }], [3, 'hip', 'toss', { c: [-.04, -.3, -.08], n: [-.06, -.35, -.05], x: .15, L: [.14, .14], R: [.12, .3], p: ['', 'front'] }],
+    ...rep(4, .5, 16, (i, s) => { const w = i < 8 ? 1 : -1; return ['hip', 'hip', { ...feet(.12 * w, .42, .56, s > 0 ? 1.25 : -1.3), c: [.1, 0, .04 * w], n: [-.06, 0, .1 * w], slow: .15 }]; }),
+    ...rep(12, 1, 4, (i, s) => ['palm', 'whistle', { ...feet(-.35 * s, .4, .3), c: [.06, 0, .1 * s], n: [.04, 0, .14 * s], h: ['', 'fist'], p: ['up', ''] }]), [16, 'hip', 'push', { ...feet(-.1, .4, .36), c: [.08, .25, .04], n: [.04, -.12, .12], h: ['', 'gun'], p: ['', 'in'], slow: .15 }], [17.3, 'hip', 'push', { ...feet(-.1, .4, .3), c: [.05, .25, .02], n: [.02, -.12, .04], h: ['', 'gun'], p: ['', 'in'] }],
+    [18, 'hip', 'diag', { c: [-.05, 0, .12], n: [-.06, -.1, .1], x: -.1, L: [.08, .3, .7, 1], R: [.12, .1], p: ['', 'front'], slow: .16 }], [19, 'hip', 'diag', { ...feet(-.1, .2, .25), c: [-.03, 0, .1], n: [-.04, -.1, .1], p: ['', 'front'] }], [20, 'diag', 'hip', { c: [-.05, 0, -.12], n: [-.06, .1, -.1], x: .1, L: [.12, .1], R: [.08, .3, .7, 1], p: ['front', ''], slow: .16 }], [21, 'diag', 'hip', { ...feet(.1, .2, .25), c: [-.03, 0, -.1], n: [-.04, .1, -.1], p: ['front', ''] }],
+    [22, 'flower', 'flower', { ...feet(-.15, .2, .2), n: [0, 0, .2], p: ['in', 'in'], f: [-.7, -.7] }], [23, 'flower', 'flower', { ...feet(.15, .2, .28), n: [.03, 0, -.2], p: ['in', 'in'], f: [-.7, -.7] }],
+    [24, 'prop', 'aim', { ...feet(-.1, .16, .16), c: [0, -.1, .05], n: [.06, .08, .14], h: ['', 'gun'] }], [26, 'prop', 'aim', { ...feet(.25, .3, .3), c: [.04, -.1, -.06], n: [.06, .08, -.1], h: ['', 'gun'], slow: .3 }], [28, 'prop', 'aim', { ...feet(-.25, .3, .3), c: [.04, -.1, .06], n: [.06, .08, .14], h: ['', 'gun'], slow: .3 }], [28.6, 'prop', 'gunUp', { ...feet(-.25, .3, .24), c: [-.12, -.1, .03], n: [0, .08, .16], h: ['', 'gun'], slow: .1 }], [30.6, 'hip', 'salute', { ...feet(-.1, .16, .2), c: [.02, .1, .05], n: [.05, 0, .1], slow: .25 }],
+  ]),
   boom: { len: 8.4, sit: true, keys: keys([
     [0, 'knee', 'knee', { n: [.12, 0, 0], slow: .5 }], [.6, 'knee', 'knee', { c: [0, .06, 0], n: [0, .45, 0] }], [1, 'knee', 'knee', { c: [0, -.06, 0], n: [0, -.45, 0], slow: .3 }], [1.4, 'knee', 'knee', { c: [0, .06, 0], n: [0, .45, 0], slow: .3 }], [1.9, 'knee', 'knee', { n: [.05, 0, 0] }],
     [2.3, 'knee', 'knee', { c: [0, 0, .08], n: [0, 0, .28] }], [2.7, 'knee', 'knee', { c: [0, 0, -.08], n: [0, 0, -.28] }], [3.1, 'knee', 'knee', { c: [0, 0, .08], n: [0, 0, .28] }], [3.5, 'knee', 'knee', { c: [0, 0, -.08], n: [.1, .25, -.28] }], [4.1, 'knee', 'knee', { c: [0, .12, -.06], n: [.12, .5, -.15], slow: .5 }], [4.7, 'knee', 'knee', { c: [0, -.12, .06], n: [.12, -.5, .15], slow: .5 }],
     [5.2, 'low', 'low', { c: [-.05, 0, 0], n: [-.05, 0, 0], slow: .4 }], [5.7, 'pray', 'pray', { c: [.03, 0, 0], n: [.05, 0, 0], slow: .4 }], [6.3, 'pray', 'pray', { c: [.03, 0, .08], n: [.05, 0, .15] }], [6.7, 'pray', 'pray', { c: [.03, 0, -.08], n: [.05, 0, -.15] }], [7.3, 'pray', 'pray', { c: [.3, 0, 0], n: [.3, 0, 0], slow: .45 }], [7.8, 'pray', 'pray', { slow: .4 }],
   ]) },
-  itsme: { len: 16, keys: keys([
-    [0, 'hip', 'brow', { c: [0, .1, .06], n: [.05, 0, .1], L: [.15, .15], R: [.15, .15] }], [.5, 'hip', 'brow', { c: [0, .1, -.05], n: [.05, 0, -.1], x: .2, L: [.25, .15], R: [.12, .15] }], [1, 'hip', 'brow', { c: [0, .1, .06], n: [.05, 0, .1], x: -.2, L: [.12, .15], R: [.25, .15] }], [1.5, 'down', 'down', { L: [.1, .1], R: [.1, .1] }], [2, 'brow', 'side', { c: [0, -.1, .05], x: .1, L: [.2, .15], R: [.12, .15] }], [2.4, 'side', 'brow', { c: [0, .1, -.05], x: -.1, L: [.12, .15], R: [.2, .15] }], [2.8, 'down', 'ears', { c: [0, .1, .08], n: [0, 0, .15], L: [.15, .15], R: [.15, .15] }],
-    [3.25, 'wide', 'head', { c: [.1, .2, .1], x: -.4, L: [.2, .3, 1], R: [.4, .5] }], [3.7, 'head', 'wide', { c: [.1, -.2, -.1], x: .4, L: [.4, .5], R: [.2, .3, 1] }], [4.2, 'wide', 'head', { c: [.05, .2, .15], x: -.4, L: [.15, .6], R: [.7, .45] }], [4.7, 'side', 'side', { c: [0, 0, -.06], L: [.2, .25], R: [.2, .25] }], [5.15, 'down', 'cheek', { c: [0, .1, .08], n: [0, 0, .15], L: [.15, .2], R: [.15, .2] }], [5.6, 'down', 'brow', { c: [0, .1, -.1], n: [.05, 0, -.1], x: .2, L: [.25, .2], R: [.12, .25] }], [6.1, 'chest', 'point', { c: [.05, .35, 0], n: [0, -.2, 0], L: [.2, .25], R: [.2, .25] }], [6.55, 'down', 'chest', { c: [0, -.2, .08], n: [0, .1, .1], L: [.15, .2], R: [.15, .2] }],
-    [7, 'wide', 'chest', { c: [.1, .2, -.1], x: .4, L: [.45, .5], R: [.2, .3, .9] }], [7.5, 'chest', 'wide', { c: [.1, -.2, .1], x: -.4, L: [.2, .3, .9], R: [.45, .5] }], [8, 'cheek', 'high', { c: [0, -.6, 0], ry: -.5, L: [.2, .25], R: [.2, .25] }], [8.4, 'low', 'low', { c: [.1, 0, .1], x: -.3, L: [.2, .5], R: [.5, .4] }], [8.9, 'high', 'low', { c: [0, 0, -.12], x: .3, L: [.5, .4], R: [.2, .5] }], [9.4, 'paw', 'paw', { c: [0, .1, .06], n: [0, 0, .12], L: [.15, .2], R: [.15, .2] }], [9.85, 'side', 'side', { c: [.1, 0, -.08], n: [0, 0, -.12], L: [.2, .2], R: [.2, .2] }],
-    [10.4, 'low', 'wide', { c: [.1, .2, 0], x: .2, L: [.35, .3], R: [.2, .3, .7] }], [10.9, 'wide', 'low', { c: [.1, -.2, 0], x: -.2, L: [.2, .3, .7], R: [.35, .3] }], [11.3, 'x', 'x', { c: [.05, .1, .1], n: [.05, 0, .15], L: [.15, .2], R: [.25, .2] }], [11.75, 'x', 'x', { c: [.05, -.1, -.1], n: [.05, 0, -.15], L: [.25, .2], R: [.15, .2] }], [12.2, 'paw', 'side', { L: [.2, .2], R: [.2, .2] }], [12.7, 'pray', 'pray', { c: [0, .1, .06], n: [0, 0, .12], L: [.15, .2], R: [.2, .2] }], [13.15, 'pray', 'pray', { c: [0, -.1, -.06], n: [0, 0, -.12], L: [.2, .2], R: [.15, .2] }],
-    [13.6, 'wide', 'high', { c: [.35, .2, .2], x: -.3, L: [.3, .6], R: [.8, .4] }], [14.1, 'head', 'head', { c: [.4, 0, -.15], x: .2, L: [.7, .45], R: [.4, .55] }], [14.55, 'head', 'wide', { c: [.35, -.2, -.2], x: .3, L: [.8, .4], R: [.3, .6] }], [15, 'ears', 'ears', { c: [-.05, 0, .1], n: [0, 0, .12], x: -.2, L: [.12, .2], R: [.25, .2] }], [15.5, 'head', 'head', { c: [-.05, 0, -.1], n: [0, 0, -.12], x: .2, L: [.25, .2], R: [.12, .2] }],
-  ]) },
-  love: { len: 9.4, keys: keys([
-    [0, 'paw', 'paw', { c: [0, 0, .06], n: [0, 0, .1], x: -.2, L: [.12, .15], R: [.25, .15] }], [.27, 'up', 'up', { c: [0, 0, -.06], n: [0, 0, -.1], x: .2, L: [.25, .15], R: [.12, .15] }], [.54, 'paw', 'paw', { c: [0, 0, .06], n: [0, 0, .1], x: -.2, L: [.12, .15], R: [.25, .15] }], [.85, 'ears', 'ears', { c: [-.05, 0, -.1], x: .25, L: [.25, .12], R: [.12, .12] }], [1.2, 'cheek', 'chest', { ry: -.5, c: [0, 0, .08], L: [.15, .1], R: [.3, .1, .3] }], [1.6, 'hip', 'hip', { c: [0, .1, .06], x: -.2, L: [.12, .2], R: [.25, .15] }],
-    [1.9, 'hip', 'low', { c: [0, -.1, .06], x: .2, L: [.25, .15], R: [.12, .2] }], [2.2, 'low', 'chest', { c: [0, .2, -.06], n: [0, .1, 0], x: .2, L: [.12, .2], R: [.3, .2] }], [2.5, 'chest', 'chest', { c: [.05, 0, .06], n: [0, 0, .1], x: -.25, L: [.12, .3], R: [.35, .2] }], [2.8, 'pray', 'pray', { c: [.05, 0, -.06], n: [0, 0, -.1], x: .25, L: [.35, .2], R: [.12, .3] }], [3.1, 'chest', 'chest', { c: [.05, 0, .06], n: [0, 0, .1], x: -.2, L: [.12, .25], R: [.3, .2] }], [3.45, 'chest', 'cheek', { c: [0, .1, -.1], n: [0, 0, -.12], x: .15, L: [.25, .15], R: [.12, .1, .3] }], [3.8, 'chest', 'side', { c: [0, .1, .05], L: [.15, .2], R: [.15, .2] }],
-    [4.1, 'clasp', 'clasp', { ry: .6, c: [0, 0, .08], x: .1, L: [.12, .1], R: [.25, .1] }], [4.4, 'pray', 'pray', { ry: .6, c: [0, 0, -.06], x: -.1, L: [.25, .1], R: [.12, .1] }], [4.7, 'clasp', 'clasp', { ry: .7, c: [.15, 0, .06], L: [.35, .1], R: [.35, .1] }], [5, 'low', 'clasp', { ry: .9, c: [-.12, 0, 0], L: [.2, .1], R: [.2, .1] }], [5.3, 'clasp', 'clasp', { ry: .9, c: [.2, 0, 0], L: [.4, .1], R: [.4, .1] }], [5.65, 'down', 'down', { c: [-.03, 0, 0], n: [-.05, 0, 0] }],
-    [6, 'chest', 'mouth', { c: [0, .1, .06], n: [0, 0, .1], x: -.2, L: [.12, .2], R: [.25, .15] }], [6.35, 'belly', 'chest', { c: [0, -.1, -.06], x: .2, L: [.3, .2], R: [.12, .2] }], [6.65, 'chest', 'fan', { c: [0, .1, .05], n: [0, -.1, .08], x: -.15, L: [.12, .2], R: [.25, .15] }], [7, 'chest', 'fan', { c: [0, .1, -.05], n: [0, -.1, -.08], x: .15, L: [.25, .15], R: [.12, .2] }], [7.35, 'low', 'chest', { c: [0, .2, .1], n: [0, .1, .12], x: -.2, L: [.12, .25], R: [.3, .15] }], [7.7, 'side', 'low', { ry: .7, c: [.05, 0, -.08], x: .2, L: [.2, .1, .4], R: [.15, .15] }],
-    [8.05, 'hip', 'hip', { c: [0, 0, .1], n: [0, 0, .1], x: -.35, L: [.12, .2], R: [.3, .12] }], [8.35, 'hip', 'hip', { c: [0, 0, -.1], n: [0, 0, -.1], x: .35, L: [.3, .12], R: [.12, .2] }], [8.65, 'hip', 'hip', { c: [0, 0, .1], n: [0, 0, .1], x: -.35, L: [.12, .2], R: [.3, .12] }], [8.95, 'hip', 'hip', { c: [0, 0, -.1], n: [0, 0, -.1], x: .35, L: [.3, .12], R: [.12, .2] }],
-  ]) },
+  itsme: song(147, 32, [ // 잇츠 미: 눈 밑에 손을 대고 손바닥·손등 뒤집기 + 뻗은 발로 바닥 네 번 → 고개 푹 → 밀고 당기기 → 나야 나 → 두 손 좌우로 흔들기 → 머리 위에서 뒤집기 → 뛰면서 손 엇갈리기 → 옆으로 무릎 들기
+    ...rep(0, .5, 8, (i, s) => ['down', 'under', { x: -.2, c: [.02, .05, .05], n: [.02, 0, s > 0 ? .3 : .12], L: [0, .42, s > 0 ? 0 : .16, 1], R: [.42, .05], p: ['', i % 4 < 2 ? 'front' : 'back'], slow: .16 }]),
+    ...rep(4, .5, 6, (i, s) => ['under', 'down', { x: -.2, c: [.02, -.05, .03], n: [.02, 0, s > 0 ? .3 : .12], L: [0, .42, s > 0 ? 0 : .16, 1], R: [.42, .05], p: [i % 4 < 2 ? 'front' : 'back', ''], slow: .16 }]), [7, 'down', 'down', { ...feet(-.1, .3, .45), c: [.35, 0, 0], n: [.6, 0, 0], slow: .15 }],
+    ...rep(8, 1, 4, (i, s) => [s > 0 ? 'pull' : 'push', s > 0 ? 'push' : 'pull', { ...feet(.12 * s, .3, .3), c: [.05, .3 * s, 0], n: [0, -.2 * s, .1], p: s > 0 ? ['back', 'down'] : ['down', 'back'], f: s > 0 ? [0, -1] : [-1, 0], slow: .17 }]),
+    [12, 'cheek', 'cheek', { ...feet(-.15, .2, .2), c: [0, 0, .05], n: [0, 0, .2], p: ['front', 'front'], slow: .16 }], [13, 'cheek', 'cheek', { ...feet(.15, .2, .28), c: [0, 0, -.05], n: [0, 0, -.12], p: ['front', 'front'] }], [14, 'me', 'me', { ...feet(0, .24, .3), c: [.04, 0, 0], n: [.05, 0, .22], h: ['one', 'one'], p: ['back', 'back'], f: [1.1, 1.1], slow: .14 }], [15.2, 'me', 'me', { ...feet(0, .24, .2), c: [-.05, 0, 0], n: [0, 0, .22], h: ['one', 'one'], p: ['back', 'back'], f: [.7, .7], slow: .14 }],
+    ...rep(16, 1, 4, (i, s) => [s > 0 ? 'swI' : 'swO', s > 0 ? 'swO' : 'swI', { ...feet(-.3 * s, .32, .28), c: [.03, 0, .08 * s], n: [0, 0, .26], h: ['edge', 'edge'], p: ['front', 'front'], slow: .24 }]),
+    ...rep(20, 1, 4, (i, s) => ['over', 'over', { ...feet(.2 * s, .26, .26), c: [-.04, 0, -.06 * s], n: [-.04, 0, .24], p: s > 0 ? ['front', 'front'] : ['back', 'back'], slow: .2 }]),
+    [24, 'xa', 'xb', { ...feet(0, .2, .2), y: .9, c: [0, 0, 0], h: ['fist', 'fist'], slow: .16 }], [24.6, 'xa', 'xb', { ...feet(0, .24, .5), c: [.1, 0, 0], h: ['fist', 'fist'], slow: .15 }], [25, 'xb', 'xa', { ...feet(0, .2, .2), y: .9, h: ['fist', 'fist'], slow: .16 }], [25.6, 'xb', 'xa', { ...feet(0, .24, .5), c: [.1, 0, 0], h: ['fist', 'fist'], slow: .15 }], [26, 'wide', 'wide', { x: -.6, y: .8, c: [0, 0, .2], n: [0, 0, .2], L: [.05, .5], R: [.3, .1], slow: .18 }], [26.7, 'low', 'low', { x: -.6, c: [.05, 0, .22], n: [0, 0, .2], L: [0, .5], R: [.5, .1], slow: .15 }],
+    [28, 'hip', 'high', { c: [0, 0, -.14], n: [-.05, 0, .05], x: .1, L: [.1, .06], R: [.62, 1, .5], p: ['', 'front'], slow: .18 }], [29.2, 'hip', 'diag', { ...feet(-.35, .4, .3), c: [0, -.1, .24], n: [-.08, -.2, .1], p: ['', 'front'], slow: .18 }], [30.6, 'hip', 'hip', { ...feet(-.2, .3, .3), c: [.1, .1, .05], n: [.2, .5, .1], slow: .16 }],
+  ]),
+  love: song(123, 32, [ // 연애의 조건: 한 손은 귀 옆, 한 손은 골반 → 두 볼 감싸기 → 팔 쭉 뻗고 가슴에 손 → 뚜뚜루: 가슴 앞에서 두 손 파닥파닥 + 골반 흔들기 → 무릎 들고 옆으로 한 걸음
+    ...rep(0, 1, 5, (i, s) => ['hip', 'ear', { ...feet(-.4 * s, .26, .24), c: [-.02, .06 * s, .14 * s], n: [0, 0, -.06 * s + .06], p: ['', 'front'], slow: .26 }]),
+    ...rep(5, 1, 3, (i, s) => ['cup', 'cup', { ...feet(.3 * s, .22, .24), c: [.02, 0, -.1 * s], n: [0, 0, .18 * s], p: ['in', 'in'], slow: .26 }]),
+    [8, 'heart', 'wide', { ...feet(-.35, .32, .26), c: [0, -.12, .12], n: [0, -.3, .06], p: ['back', 'down'], slow: .2 }], [9, 'heart', 'wide', { ...feet(-.2, .32, .36), c: [0, -.12, .04], n: [0, -.3, -.04], p: ['back', 'down'] }], [10, 'wide', 'heart', { ...feet(.35, .32, .26), c: [0, .12, -.12], n: [0, .3, -.06], p: ['down', 'back'], slow: .2 }], [11, 'wide', 'heart', { ...feet(.2, .32, .36), c: [0, .12, -.04], n: [0, .3, .04], p: ['down', 'back'] }],
+    [12, 'hip', 'cup', { ...feet(-.35, .26, .22), c: [0, .06, .12], n: [.02, .05, .22], p: ['', 'in'], slow: .22 }], [13, 'hip', 'cup', { ...feet(.35, .26, .22), c: [0, .06, -.12], n: [.02, .05, .02], p: ['', 'in'], slow: .26 }], [14, 'hip', 'cup', { ...feet(-.35, .26, .22), c: [0, .06, .12], n: [.02, .05, .22], p: ['', 'in'], slow: .26 }], [15, 'clap', 'clap', { ...feet(0, .26, .34), c: [.08, 0, 0], n: [.06, 0, 0] }],
+    ...rep(16, .5, 16, (i, s) => { const w = floor(i / 2) % 2 ? -1 : 1; return ['flutter', 'flutter', { ...feet(-.45 * w, .3, s > 0 ? .34 : .26), c: [.04, .1 * w, .16 * w], n: [0, 0, -.08 * w], p: ['down', 'down'], f: s > 0 ? [.75, .75] : [-.6, -.6], slow: .22 }]; }),
+    [24, 'paw', 'paw', { c: [0, .1, -.06], n: [0, 0, -.1], x: .1, L: [.1, .06], R: [.5, .12, .8], h: ['fist', 'fist'], slow: .2 }], [25, 'heart', 'heart', { ...feet(0, .24, .34), c: [.06, 0, 0], p: ['back', 'back'] }], [26, 'heart', 'wide', { x: -.6, c: [0, -.12, .16], n: [0, -.3, .1], L: [.02, .5], R: [.42, .14], p: ['back', 'down'], slow: .24 }], [27.4, 'heart', 'wide', { x: -.6, c: [0, -.12, .1], n: [0, -.3, .02], L: [.04, .5], R: [.46, .14], p: ['back', 'down'] }],
+    [28, 'paw', 'paw', { c: [0, -.1, .06], n: [0, 0, .1], x: -.1, L: [.5, .12, .8], R: [.1, .06], h: ['fist', 'fist'], slow: .2 }], [29, 'heart', 'heart', { ...feet(0, .24, .34), c: [.06, 0, 0], p: ['back', 'back'] }], [30, 'wide', 'heart', { x: .6, c: [0, .12, -.16], n: [0, .3, -.1], L: [.42, .14], R: [.02, .5], p: ['down', 'back'], slow: .24 }], [31.4, 'wide', 'heart', { x: .5, c: [0, .12, -.1], n: [0, .3, -.02], L: [.46, .14], R: [.04, .5], p: ['down', 'back'] }],
+  ]),
   // 마라탕: 세 입 먹고 땀을 닦거나 부채질한다. BITE 초마다 한 입
   frappe: { len: 5.6, sit: true, food: true, keys: keys([ // 두 손으로 컵을 들고 빨대로 쭉 마신 뒤, 달고 차가워서 몸을 흔든다
     [0, 'hold', 'hold', { c: [.05, 0, 0], n: [.12, 0, 0], slow: .4 }], [.5, 'hold', 'hold', { c: [.06, 0, .03], n: [.15, 0, .05] }], [1.1, 'sip', 'sip', { c: [.08, 0, 0], n: [.12, 0, 0], slow: .5 }], [2, 'sip', 'sip', { c: [.1, 0, .02], n: [.15, 0, .03], slow: .6 }], [2.9, 'sip', 'sip', { c: [.06, 0, 0], n: [.06, 0, 0], slow: .6 }],
@@ -1790,19 +1897,23 @@ DANCES.ray = DANCES.lunch; // 가오리찜도 젓가락으로 먹는다
 // 위쪽 뼈와 아래쪽 뼈가 향할 방향(바깥, 위, 앞)을 관절 각도로 바꾼다
 const aim = (x, y, z) => { const l = hypot(x, y, z) || 1; return [atan2(-z, -y), 0, Math.asin(clamp(x / l, -1, 1))]; };
 const limb = ([x, y, z, fx, fy, fz]) => { const A = aim(x, y, z), cx = cos(A[0]), sx = sin(A[0]), cz = cos(A[2]), sz = sin(A[2]), Y = fy * cx + fz * sx, Z = fz * cx - fy * sx; return [A, aim(fx * cz + Y * sz, Y * cz - fx * sz, Z)]; };
-function tablePose(p, t, { keys: K, len, from: F = 0, palm, sit }) {
+const turned = (x, y, z) => new THREE.Quaternion().setFromEuler(new THREE.Euler(x, y, z));
+const twist = (A, E, to) => { // 손바닥이 to(바깥, 위, 앞) 쪽을 보게 하려면 손목을 얼마나 돌릴지
+  const Q = turned(...A).multiply(turned(...E)), f = new THREE.Vector3(0, -1, 0).applyQuaternion(Q), palm = new THREE.Vector3(-1, 0, 0).applyQuaternion(Q), q = new THREE.Vector3(...to); q.addScaledVector(f, -q.dot(f));
+  const flat = q.length(); return flat > .3 ? atan2(palm.clone().cross(q).dot(f), palm.dot(q)) * ss(.3, .7, flat) : 0;
+};
+function tablePose(p, t, { keys: K, len, from: F = 0, palm, sit, bpm }) {
   const c = F + t % len, from = i => max(K[i].at - K[i].slow, i ? K[i - 1].at : F); let i = K.length - 1; while (i > 0 && c < from(i)) i--; // 다음 자세로 짧고 세게 넘어간다
-  const a = K[(i || K.length) - 1], z = K[i], k = z.at > from(i) ? ss(from(i), z.at, c) : 1, v = z.v.map((n, j) => mix(a.v[j], n, k)), beat = .05 * abs(sin(t * PI * 2));
+  const a = K[(i || K.length) - 1], z = K[i], k = z.at > from(i) ? ss(from(i), z.at, c) : 1, v = z.v.map((n, j) => mix(a.v[j], n, k)), beat = bpm ? .08 * abs(cos(t * PI * bpm / 60)) : .05 * abs(sin(t * PI * 2));
   ['L', 'R'].forEach((n, j) => {
-    const [A, E] = [p['arm' + n], p['elbow' + n]] = limb(v.slice(j * 6));
-    if (j && palm) { // 손바닥이 바닥을 보도록 손목을 돌린다
-      const Q = new THREE.Quaternion().setFromEuler(new THREE.Euler(...A)).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(...E))), f = new THREE.Vector3(0, -1, 0).applyQuaternion(Q), palm = new THREE.Vector3(-1, 0, 0).applyQuaternion(Q), down = new THREE.Vector3(0, -1, 0).addScaledVector(f, f.y), flat = down.length();
-      if (flat > .3) p.wristR = [0, atan2(palm.clone().cross(down).dot(f), palm.dot(down)) * ss(.3, .7, flat), 0];
-    }
-    const [b0, w, f, kick] = v.slice(21 + j * 4), b = b0 + beat, s = j ? -1 : 1; p['leg' + n] = [-b - f, 0, s * w]; p['knee' + n] = [2 * b + f * (1 - kick), 0, 0]; p['foot' + n] = [-b, 0, -s * w];
+    const [A, E] = [p['arm' + n], p['elbow' + n]] = limb(v.slice(j * 6)), s = j ? -1 : 1, to = v.slice(31 + j * 3, 34 + j * 3), flex = v[37 + j];
+    if (palm) { if (j) p.wristR = [0, twist(A, E, PALM.down), 0]; } // 손바닥이 바닥을 보도록 손목을 돌린다
+    else p['wrist' + n] = to.some(Boolean) || flex ? [0, -s * twist(A, E, to), -s * flex] : [0, 0, 0];
+    const [b0, w, f, kick, q] = v.slice(21 + j * 5), b = b0 + beat; p['leg' + n] = [-b - f, 0, s * w]; p['knee' + n] = [2 * b + f * (1 - kick), 0, 0]; p['foot' + n] = [-b, 0, -s * w];
+    if (q) { const e = new THREE.Euler().setFromQuaternion(turned(-b - f, 0, s * w).multiply(turned(b, s * q, 0)).multiply(turned(-b, 0, 0))); p['leg' + n] = [e.x, e.y, e.z]; p['foot' + n] = [-b, -.65 * s * q, -s * w]; } // 골반과 발목을 잇는 선을 축으로 무릎만 돌린다
     if (sit) { const [T, N] = limb([.74, -.04, .68, -.95, -.1, j ? .02 : .3]); T[2] *= s; N[2] *= s; p['leg' + n] = T; p['knee' + n] = N; p['foot' + n] = [.5, 0, 0]; }
   });
-  p.chest = v.slice(12, 15); p.neck = v.slice(15, 18); p.x = v[18]; p.y = v[19]; p.tilt = [0, v[20], 0];
+  p.chest = v.slice(12, 15); p.neck = v.slice(15, 18); p.x = v[18]; p.y = v[19]; p.tilt = [0, v[20], 0]; p.h = (k > .5 ? z : a).h; p.exact = !!bpm; // 박자로 적은 춤은 팔을 벌리고 서 있는 뼈대(미쿠, 메짱)도 똑같은 자세가 나오게 맞춘다
 }
 function pose(kind, t) {
   const p = { y: 0, x: 0, ry: 0, bend: 0, chest: [0, 0, sin(t * 1.4) * .015], neck: [0, 0, 0] }, b = t * BPM / 60, h = b * PI, bounce = abs(sin(h)), sw = sin(h);
@@ -1912,10 +2023,11 @@ function ground(a, p, ease) {
     if (n.startsWith('wrist')) low = min(low, y + v.copy(b.position).normalize().multiplyScalar(1.5 * (a.rad ?? 1)).applyQuaternion(q).y - .1); }
   [a.B.hips].flat()[0].getWorldPosition(v); a.dx = mix(a.dx ?? 0, p.x, ease); R.position.set(a.at[0] + a.dx - v.x, FLOOR - low + p.y, a.at[1] - v.z);
 }
-const _q = new THREE.Quaternion(), _e = new THREE.Euler();
+const _q = new THREE.Quaternion(), _r = new THREE.Quaternion(), _e = new THREE.Euler(), Z1 = new THREE.Vector3(0, 0, 1);
 function act(a, kind, t, ease, floorY) {
   let p = pose(kind, t); p.hips ??= [0, 0, 0]; p.wristL ??= p.wristR ??= [0, 0, 0]; if (a.flip && kind === 'break') p = mirror(p); if (a === mae && DANCES[kind]?.food) { p.y = LIFT; p.chest[0] *= .4; p.neck[0] *= .3; }
-  for (const n in a.B) { if (!p[n]) continue; let [x, y, z] = p[n]; if (n === 'chest' && a.linked && p.hips) z -= p.hips[2]; if (n.startsWith('arm')) z -= a.arm; if (/^(arm|elbow)R/.test(n)) z = -z; _q.setFromEuler(_e.set(x, y, z)); for (const b of [a.B[n]].flat()) b.quaternion.slerp(_q, ease); }
+  handShape(a, p.h);
+  for (const n in a.B) { if (!p[n]) continue; let [x, y, z] = p[n]; if (n === 'chest' && a.linked && p.hips) z -= p.hips[2]; if (n.startsWith('arm')) z -= a.arm; if (/^(arm|elbow)R/.test(n)) z = -z; _q.setFromEuler(_e.set(x, y, z)); if (p.exact && a.arm && /^(elbow|wrist)/.test(n)) { const r = n.endsWith('R') ? -a.arm : a.arm; _q.premultiply(_r.setFromAxisAngle(Z1, r)).multiply(_r.invert()); } for (const b of [a.B[n]].flat()) b.quaternion.slerp(_q, ease); }
   if (p.q || p.tilt) { a.dy = undefined; return ground(a, p, ease); }
   const y = floorY + p.y - 2 * a.leg * (1 - cos(p.bend)) + (p.pointe ? a === miku ? .3 : a === mae ? .28 : a === friend ? .75 * TALL : .75 : 0);
   a.dy = mix(a.dy ?? y, y, ease); a.dx = mix(a.dx ?? 0, p.x, ease); a.root.position.set(a.at[0] + a.dx, a.dy, a.at[1]); a.root.rotation.set(0, a.face + p.ry, 0);
@@ -2801,7 +2913,7 @@ const MENU = {
 };
 let tab = '장소';
 const button = (name, run) => { const b = document.createElement('button'); b.textContent = name; b.onclick = async () => { if (!switchingVenue) $('wait').textContent = '준비하는 중…'; await run(); draw(); }; return b; };
-const tabs = Object.keys(MENU).map(n => button(n, () => { tab = tab === n ? null : n; build(); if (tab === '먹이주기') for (let i = 0; i <= pals().length; i++) early(() => { meal ??= buildMeal(); if (meal.seats.length <= i) meal.seats.push(meal.seat()); return meal; }); if (tab === '복장') for (const k in MAN) { early(() => men[k] ? null : men[k] = MAN[k]()); early(() => friendOn && palLook.has(k) && !friendSets[k] ? friendSet(k) : null); } })); // 복장이나 먹이주기 칸을 열면 옷과 음식을 미리 만들어 둔다
+const tabs = Object.keys(MENU).map(n => button(n, () => { tab = tab === n ? null : n; build(); if (tab === '춤') for (const n in GRIP) early(() => { gripGeo(n); }); if (tab === '먹이주기') for (let i = 0; i <= pals().length; i++) early(() => { meal ??= buildMeal(); if (meal.seats.length <= i) meal.seats.push(meal.seat()); return meal; }); if (tab === '복장') for (const k in MAN) { early(() => men[k] ? null : men[k] = MAN[k]()); early(() => friendOn && palLook.has(k) && !friendSets[k] ? friendSet(k) : null); } })); // 칸을 열면 춤에 쓰는 손 모양, 옷, 음식을 미리 만들어 둔다
 $('tabs').append(...tabs);
 const ONLY = { '연회장 전체': 'banquet', 카운트다운: 'newyear' }; // 그 장소에서만 보이는 버튼
 const entries = () => (MENU[tab] ?? []).filter(([n]) => !ONLY[n] || ONLY[n] === venue);
@@ -2903,7 +3015,7 @@ renderer.setAnimationLoop(ms => {
   if (!seated()) { act(man, move, t0, soft, FLOOR + 16.1); man.flutter?.(calm ? 0 : t); }
   mealTime(t0, move); flyDrones(t0, move === 'drone');
   if (move === 'balloon') flyBalloons(t0); if (balloons) balloons.visible = move === 'balloon';
-  if (friendOn) { const k = move === 'wind' ? 'hold' : role() ?? (seated() || move === 'idle' ? (outfit === 'ballet' || away() ? 'idle' : 'arrest') : move); friend.flutter?.(calm ? 0 : t); friend.grip(k === 'arrest' || (k === 'police' && t0 % DANCES.police.len > 14.8)); act(friend, k, t0, soft, FLOOR + 16.1 * TALL); for (const e of friend.eyes) e.rotation.y = eyes[0].rotation.y; }
+  if (friendOn) { const k = move === 'wind' ? 'hold' : role() ?? (seated() || move === 'idle' ? (outfit === 'ballet' || away() ? 'idle' : 'arrest') : move); friend.flutter?.(calm ? 0 : t); friend.grip(k === 'arrest'); act(friend, k, t0, soft, FLOOR + 16.1 * TALL); for (const e of friend.eyes) e.rotation.y = eyes[0].rotation.y; }
   if (mikuOn) act(miku, seated() ? (t % 14 > 10 ? 'wave' : 'idle') : role() ?? move, t0, soft, FLOOR), miku.flap?.(calm ? 0 : t);
   if (away() && banquetStandin?.root.visible) {
     const k = seated() ? 'idle' : role() ?? move;act(banquetStandin, k, t0, soft, FLOOR);
