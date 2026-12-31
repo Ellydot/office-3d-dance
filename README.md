@@ -50,6 +50,8 @@ python3 -m http.server 8123
 | 기갈 (친구가 추가) | `startFight`, `fight`, `YELLS` |
 | 우빈 평상복 | `chestPrint`, `wideLegs`, `wideSeat`, `buildDaily` |
 | 드론 | `dronePath` (비행 길), `buildDrone` |
+| 해피 2027 (새해 옥상) | `buildNewYear`, 불꽃 `launch`, 숫자 세기 `COUNT`·`PARTY`, 자정 시각 `MIDNIGHT`, 새해 인사 `WISHES`, 양머리 수건 `sheepHat` |
+| 끊김 줄이기 | 무거운 모양을 조금씩 만드는 `slowly`·`later`, 그리기 전에 준비하는 `prepare`, 미리 만들어 두는 `early`, 물건을 합치는 `bake`, 느린 기기의 해상도 `tune` |
 
 ## 지켜 주세요
 
